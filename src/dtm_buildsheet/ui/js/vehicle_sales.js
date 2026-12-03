@@ -94,13 +94,17 @@ function _vehicleSaleRenderList() {
       <h2>${esc(year)} <span>${records.length}</span></h2>
       <div class="vehicle-sales-records">${records.map(record => {
         const status = record.date_sold ? `Sold ${esc(record.date_sold)}` : "Held for resale";
-        const people = record.buyer_name
-          ? `Buyer: ${esc(record.buyer_name)}`
-          : record.purchased_from ? `Purchased from: ${esc(record.purchased_from)}` : "Purchase details not entered";
+        const vin = String(record.vin || "").trim();
+        const purchasedFrom = String(record.purchased_from || "").trim();
+        const buyer = String(record.buyer_name || "").trim();
         return `<button type="button" class="vehicle-sales-record" data-vehicle-sale-id="${esc(record.record_id)}">
           <span class="vehicle-sales-record-main">
             <strong>${esc(_vehicleSaleSummary(record))}</strong>
-            <small>${people}</small>
+            <span class="vehicle-sales-record-details">
+              <small><b>VIN</b><span>${esc(vin || "Not entered")}</span></small>
+              <small><b>Purchased from</b><span>${esc(purchasedFrom || "Not entered")}</span></small>
+              <small><b>Buyer</b><span>${esc(buyer || "Not entered")}</span></small>
+            </span>
           </span>
           <span class="vehicle-sales-record-meta">
             <b>${status}</b>
@@ -470,7 +474,7 @@ function _vehicleSaleWire() {
   $("vehicle-sales-new")?.addEventListener("click", _vehicleSaleNew);
   $("vehicle-sales-refresh")?.addEventListener("click", _vehicleSaleLoad);
   $("vehicle-sales-search")?.addEventListener("input", _vehicleSaleRenderList);
-  $("vehicle-sales-done")?.addEventListener("click", _vehicleSaleFinishEditing);
+  $("vehicle-sales-back")?.addEventListener("click", _vehicleSaleFinishEditing);
   $("vehicle-sales-form")?.addEventListener("input", event => {
     _vehicleSaleQueueSave();
     if (["vin", "purchased_from", "vehicle_unit_number"].includes(event.target.dataset.saleField)) {
@@ -624,6 +628,24 @@ window.PT_openVehicleSale = async function (projectId, unitId, individualId) {
       individual_id: individualId,
     });
     if (!result?.ok) throw new Error(result?.error || "Vehicle record could not be opened");
+    const index = _vehicleSaleRecords.findIndex(item => item.record_id === result.record.record_id);
+    if (index >= 0) _vehicleSaleRecords[index] = result.record;
+    else _vehicleSaleRecords.unshift(result.record);
+    _vehicleSaleOpenEditor(result.record);
+    switchTab("vehicle-sales");
+  } catch (error) {
+    toast(error?.message || "Vehicle record could not be opened", "error");
+  }
+};
+
+window.SM_openVehicleSale = async function (orderId) {
+  if (!appHasCapability("projects.edit")) {
+    appPermissionDenied("manage vehicle purchase and sale information");
+    return;
+  }
+  try {
+    const result = await api(`/api/shopmonkey/projects/${encodeURIComponent(orderId)}/vehicle-sale`, {});
+    if (!result?.ok) throw new Error(result?.detail || result?.error || "Vehicle record could not be opened");
     const index = _vehicleSaleRecords.findIndex(item => item.record_id === result.record.record_id);
     if (index >= 0) _vehicleSaleRecords[index] = result.record;
     else _vehicleSaleRecords.unshift(result.record);

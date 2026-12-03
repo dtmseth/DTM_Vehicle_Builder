@@ -8,7 +8,11 @@ import secrets
 from http.server import BaseHTTPRequestHandler
 
 from ...paths import AppPaths
-from ..services import shopmonkey_service
+from ..services import (
+    shopmonkey_project_service,
+    shopmonkey_service,
+    shopmonkey_snapshot_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +39,12 @@ def route_shopmonkey(
     try:
         if method == "GET" and path == f"{ROUTE_PREFIX}/status":
             _send_json(handler, shopmonkey_service.get_status())
+            return True
+        if method == "GET" and path == f"{ROUTE_PREFIX}/projects":
+            _send_json(handler, shopmonkey_project_service.list_projects(paths))
+            return True
+        if method == "GET" and path == f"{ROUTE_PREFIX}/projects/snapshot":
+            _send_json(handler, shopmonkey_snapshot_service.read_snapshot(paths, "projects"))
             return True
         if method == "GET" and path == f"{ROUTE_PREFIX}/cleanup":
             _send_json(handler, shopmonkey_service.cleanup_report(paths))
@@ -71,6 +81,39 @@ def route_shopmonkey(
         if method == "POST" and path == f"{ROUTE_PREFIX}/inventory/estimate-line-breaks":
             _send_json(handler, shopmonkey_service.ensure_estimate_line_breaks())
             return True
+        build_prefix = f"{ROUTE_PREFIX}/projects/"
+        vehicle_sale_suffix = "/vehicle-sale"
+        if method == "POST" and path.startswith(build_prefix) and path.endswith(vehicle_sale_suffix):
+            order_id = path[len(build_prefix):-len(vehicle_sale_suffix)]
+            _send_json(handler, shopmonkey_project_service.vehicle_sale_record(order_id, paths))
+            return True
+        strip_link_suffix = "/strip-link"
+        if method == "POST" and path.startswith(build_prefix) and path.endswith(strip_link_suffix):
+            order_id = path[len(build_prefix):-len(strip_link_suffix)]
+            _send_json(handler, shopmonkey_project_service.link_strip_order(
+                order_id, str(body.get("strip_order_id") or ""), paths,
+            ))
+            return True
+        build_suffix = "/build"
+        if method == "POST" and path.startswith(build_prefix) and path.endswith(build_suffix):
+            order_id = path[len(build_prefix):-len(build_suffix)]
+            _send_json(
+                handler,
+                shopmonkey_project_service.open_build(order_id, body, paths),
+            )
+            return True
+        generate_suffix = "/generate"
+        if method == "POST" and path.startswith(build_prefix) and path.endswith(generate_suffix):
+            order_id = path[len(build_prefix):-len(generate_suffix)]
+            _send_json(handler, shopmonkey_project_service.generate_build(order_id, paths))
+            return True
+    except ValueError as exc:
+        _send_json(handler, {
+            "ok": False,
+            "error": "invalid_shopmonkey_project_action",
+            "detail": str(exc),
+        }, status=400)
+        return True
     except Exception:  # noqa: BLE001 - keep this external boundary JSON-shaped
         reference = secrets.token_hex(4)
         logger.exception("Shopmonkey route failed [reference=%s]", reference)

@@ -851,16 +851,57 @@ Load Preset next to Save as New Preset in both action areas.
 
 ---
 
-## PDF Forms
+## Yard Tags
 
-The capability-gated **Forms** workspace provides saved, batch-oriented PDF paperwork without
-modifying project records. Temporary Vehicle Tags can select and deduplicate vehicles from Builder
-projects, buyback/sale records, and the canonical used-vehicle registry; users may also add manual
-tags. Agency, VIN, quote number, and date received remain editable per sheet. Missing values are
-highlighted before output, and opening or printing an incomplete batch requires explicit
-confirmation. Each vehicle produces one landscape Letter sheet containing the matching large yard
-tag and tear-off tag. Generated batches are flattened to prevent repeated AcroForm field names from
-sharing values across pages; the saved JSON batch remains the editable source of truth.
+The capability-gated **Yard Tags** workspace provides a Shopmonkey-backed arrival dashboard and
+vehicle-owned temporary tags with an explicit Shopmonkey inspection status. It surfaces only
+full-VIN Shopmonkey vehicle records; connected order context is attached to each vehicle, while
+vehicleless orders and no-VIN vehicle placeholders are excluded. It separates
+vehicles carrying the exact `Vehicle at DTM` tag that have not been tagged from all vehicles whose
+exact order has the `Vehicle — Intake` inspection item named exactly
+`Temporary Tag Printed and mounted to front` set to Green. Two status tabs retain
+the count and icon for each state while switching the vehicle list in place.
+Orders in Shopmonkey's exact `Delivered` workflow are excluded from active Yard Tag and selection
+lists; a modal on the tagged-vehicle page shows orders whose `workflowStatusDate` moved to Delivered
+within the last 30 days. Users can create one tag, create a batch, or open a customer-scoped batch
+from Projects; untagged VINs are preselected and tagged VINs remain available for reprinting.
+Single-tag creation stays in a modal: users search ordered and orderless Shopmonkey vehicles by
+full VIN, edit the prefilled tag fields, then download or print the PDF. A vehicle received before
+its quote should first be created in Shopmonkey Lists → Vehicles; its saved tag automatically gains
+the order association when Shopmonkey later attaches that vehicle to an order. Manual entry remains
+available behind an explicit warning that no Shopmonkey data is associated at creation. Every tag,
+including a manual tag, requires a full 17-character VIN before save or output so a future exact-VIN
+Shopmonkey record can be attached safely. Historical partial-VIN tags appear in a dedicated correction
+queue and cannot be reprinted until corrected. Create Another Tag carries the
+current entry into the full batch editor. Saved tags expose Edit, Print, and Mark Vehicle as Tagged
+actions, with the latest accepted print-job timestamp displayed next to Print. A successful print
+submission opens a modal above the current workflow and asks whether the full-VIN vehicles are
+physically tagged; declining does not change tagged status. Confirming updates the exact inspection
+item to Green and verifies it by API readback. When the intake inspection is absent, the app creates
+it from the single matching Shopmonkey template before updating the item. Printing never infers or
+sets tagged status. Batch names are generated from every unique agency in the
+batch plus its creation date. Agency, VIN, quote number, and date received remain editable per sheet.
+Confirmed local tag status automatically synchronizes to the Shopmonkey intake inspection as soon as
+an order is available, with a bounded retry after provider failures. Exact-VIN reconciliation also
+refreshes saved vehicle summaries from current Shopmonkey year/make/model data.
+Custom batches provide search plus customer/status filters, put Add Selected above the vehicle
+list, and show arrival/tagged car icons. Already-tagged selections require a remove-or-include
+confirmation. Customer-scoped batches replace the sidebar with one ordered roster: included
+vehicles first, excluded vehicles last, tagged vehicles excluded by default, and incomplete data
+highlighted. Delivered and archived Shopmonkey orders are omitted. Batch name and Save/Open/Print
+actions live inside the batch card; the page header contains only navigation and New Batch. A
+customer batch can apply one agency name to every included tag. Starting another batch warns when
+the current contents are unsaved or not fully printed. Tags are reopened from their vehicle card;
+there is no saved-batch picker.
+Missing values are highlighted before output, and opening or printing an incomplete batch requires
+explicit confirmation. Each vehicle produces one landscape Letter sheet containing the matching
+large yard tag and tear-off tag. Generated batches are flattened to prevent repeated AcroForm field
+names from sharing values across pages. Vehicle-owned JSON records are the editable source of truth;
+batch JSON remains only a print composition and legacy migration source. The migration skips the
+unneeded ICE batch, preserves unmatched records, and records owner-confirmed historical print/tag
+state without inventing print timestamps or Shopmonkey inspection results. Legacy `STOCK Arrivals`
+tags are ICE vehicles and migrate under `US Immigration & Customs Enforcement (ICE)` as printed and
+physically tagged; any STOCK record without a full VIN remains in the correction queue.
 
 ---
 
@@ -926,9 +967,9 @@ sharing values across pages; the saved JSON batch remains the editable source of
 | `/api/presets/{id}/clone` | Clone preset with new ID |
 | `/api/project/save` | Create or update project |
 | `/api/temporary-tags/new` | Create an unsaved temporary-tag batch shell |
-| `/api/temporary-tags/save` | Save a batch and regenerate its flattened PDF |
-| `/api/temporary-tags/open-pdf` | Open a saved batch PDF after incomplete-data confirmation when needed |
-| `/api/temporary-tags/print-pdf` | Send every sheet in a saved batch to the default printer |
+| `/api/temporary-tags/save` | Save each composed tag to its vehicle and regenerate the flattened batch PDF |
+| `/api/temporary-tags/open-pdf` | Open the current composed tag PDF after incomplete-data confirmation when needed |
+| `/api/temporary-tags/print-pdf` | Send every sheet in the current tag composition to the default printer |
 | `/api/project/{id}/unit/{uid}/create-draft` | Create build draft for a BuildUnit |
 | `/api/project/{id}/unit/{uid}/individual/{iid}/create-draft` | Create build draft for an IndividualUnit |
 | `/api/project/{id}/unit/{uid}/finalization/check` | Evaluate PDF currency and final build warnings |

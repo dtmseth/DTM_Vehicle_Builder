@@ -24,7 +24,7 @@
   </div>
   <div class="header-tabs">
     <button class="htab" id="projects-header-tab" data-tab="projects" hidden>📋 Projects</button>
-    <button class="htab" id="forms-header-tab" data-tab="forms" hidden>📝 Forms</button>
+    <button class="htab" id="forms-header-tab" data-tab="forms" hidden>🚙 Yard Tags</button>
     <button class="htab" id="vehicle-sales-header-tab" data-tab="vehicle-sales" hidden>🚙 Buyback &amp; Sales</button>
     <button class="htab" id="calendar-header-tab" data-tab="calendar" hidden>📅 Calendar</button>
     <button class="htab" id="operations-header-tab" data-tab="operations" hidden>🏭 Operations</button>
@@ -335,7 +335,7 @@
       </p>
       <div class="navigation-settings-grid" id="navigation-settings-grid">
         <label><input type="checkbox" data-navigation-tab="projects"> <span><strong>Projects</strong><small>Project records, builds, and exports</small></span></label>
-        <label><input type="checkbox" data-navigation-tab="forms"> <span><strong>Forms</strong><small>Operational forms and temporary tags</small></span></label>
+        <label><input type="checkbox" data-navigation-tab="forms"> <span><strong>Yard Tags</strong><small>Vehicle arrival and temporary yard tags</small></span></label>
         <label><input type="checkbox" data-navigation-tab="vehicle-sales"> <span><strong>Buyback &amp; Sales</strong><small>Vehicle purchase and resale records</small></span></label>
         <label><input type="checkbox" data-navigation-tab="calendar"> <span><strong>Calendar</strong><small>Production scheduling calendar</small></span></label>
         <label><input type="checkbox" data-navigation-tab="operations"> <span><strong>Operations</strong><small>Shop production workspaces</small></span></label>
@@ -1193,6 +1193,11 @@
         </div>
         <span id="shopmonkey-status-badge" class="shopmonkey-status-badge">● Not connected</span>
       </div>
+      <div class="shopmonkey-data-loading" id="shopmonkey-settings-loading" role="status" aria-live="polite">
+        <span class="shopmonkey-data-spinner" aria-hidden="true"></span>
+        <strong>Loading Shopmonkey settings</strong>
+        <small>Checking the connection and live reference data…</small>
+      </div>
 
       <div id="shopmonkey-connected-panel" hidden>
         <p class="shopmonkey-help">
@@ -1260,6 +1265,11 @@
       </details>
 
       <div class="shopmonkey-pricing-workspace">
+        <div class="shopmonkey-data-loading" id="shopmonkey-pricing-loading" role="status" aria-live="polite" hidden>
+          <span class="shopmonkey-data-spinner" aria-hidden="true"></span>
+          <strong>Loading Shopmonkey pricing data</strong>
+          <small>Refreshing customer labels and brands…</small>
+        </div>
         <div class="shopmonkey-pricing-options">
           <label class="shopmonkey-check"><input id="shopmonkey-pricing-enabled" type="checkbox"> Pricing automation enabled</label>
           <label>Operating mode
@@ -1719,51 +1729,132 @@
 </div><!-- end tab-settings -->
 
 
-<!-- ═══════════ PDF FORMS ═══════════ -->
+<!-- ═══════════ YARD TAGS ═══════════ -->
 <div id="tab-forms" class="main-content" hidden>
-  <div class="card temporary-tags-shell">
-    <div class="card-title temporary-tags-title">
+  <div class="card yard-tags-dashboard" id="yard-tags-dashboard">
+    <div class="card-title yard-tags-dashboard-title">
       <div>
-        <span>Temporary Vehicle Tags</span>
-        <small>Fill, save, and batch-print yard tags</small>
+        <span>Yard Tags</span>
+        <small>Vehicle arrival and tagged status from Shopmonkey</small>
       </div>
-      <div class="temporary-tags-title-actions">
-        <span id="temporary-tags-save-state" class="vehicle-sales-save-state" role="status"></span>
-        <button class="btn btn-secondary btn-sm" id="temporary-tags-open-pdf" type="button">Open PDF</button>
-        <button class="btn btn-gold btn-sm" id="temporary-tags-print" type="button">Print batch</button>
-        <button class="btn btn-primary btn-sm" id="temporary-tags-save" type="button">Save batch</button>
+      <div class="yard-tags-create-menu">
+        <button class="btn btn-primary" id="yard-tags-create-single" type="button">Create New Tag</button>
+        <button class="btn btn-primary yard-tags-create-arrow" id="yard-tags-create-menu-trigger" type="button" aria-label="More tag creation options" aria-expanded="false">▾</button>
+        <div class="yard-tags-create-menu-items" id="yard-tags-create-menu-items" hidden>
+          <button id="yard-tags-create-batch" type="button">Create Batch</button>
+        </div>
       </div>
     </div>
+    <div class="shopmonkey-data-loading" id="yard-tags-loading" data-yard-tags-loading role="status" aria-live="polite">
+      <span class="shopmonkey-data-spinner" aria-hidden="true"></span>
+      <strong>Loading Yard Tags</strong>
+      <small>Reading Shopmonkey vehicles and tagged status…</small>
+    </div>
+    <section class="yard-tags-vin-corrections" id="yard-tags-vin-corrections" hidden>
+      <div>
+        <strong>Full VINs required</strong>
+        <span><b id="yard-tags-vin-correction-count">0</b> saved tags need their complete 17-character VIN before they can be saved or printed again.</span>
+      </div>
+      <div class="yard-tags-vehicle-grid" id="yard-tags-vin-correction-list"></div>
+    </section>
+    <div class="yard-tags-status-tabs" role="tablist" aria-label="Yard tag status">
+      <button class="yard-tags-status-tab is-arrived active" id="yard-tags-needed-tab" type="button" role="tab" aria-selected="true" aria-controls="yard-tags-needed-view" data-yard-tags-tab="needed">
+        <span><strong id="yard-tags-needed-count">0</strong><small>At DTM — no tag</small></span>
+        <span class="yard-tags-status-tab-icon" id="yard-tags-needed-icon" aria-hidden="true"></span>
+      </button>
+      <button class="yard-tags-status-tab is-tagged" id="yard-tags-tagged-tab" type="button" role="tab" aria-selected="false" aria-controls="yard-tags-tagged-view" data-yard-tags-tab="tagged" tabindex="-1">
+        <span><strong id="yard-tags-tagged-count">0</strong><small>Vehicle tagged</small></span>
+        <span class="yard-tags-status-tab-icon" id="yard-tags-tagged-icon" aria-hidden="true"></span>
+      </button>
+    </div>
+    <section class="yard-tags-status-panel" id="yard-tags-needed-view" role="tabpanel" aria-labelledby="yard-tags-needed-tab">
+      <div class="yard-tags-vehicle-grid" id="yard-tags-needed"></div>
+    </section>
+    <section class="yard-tags-status-panel" id="yard-tags-tagged-view" role="tabpanel" aria-labelledby="yard-tags-tagged-tab" hidden>
+      <div class="yard-tags-status-panel-actions">
+        <button class="btn btn-secondary btn-sm" id="yard-tags-delivered-open" type="button">Delivered in Last 30 Days</button>
+      </div>
+      <div class="yard-tags-vehicle-grid" id="yard-tags-tagged"></div>
+    </section>
+  </div>
 
-    <div class="temporary-tags-batch-toolbar">
-      <label>Saved batch
-        <select id="temporary-tags-saved"><option value="">New unsaved batch</option></select>
-      </label>
-      <button class="btn btn-secondary btn-sm" id="temporary-tags-new" type="button">+ New batch</button>
-      <button class="btn btn-secondary btn-sm" id="temporary-tags-refresh" type="button">Refresh vehicles</button>
-      <label class="temporary-tags-name">Batch name
-        <input id="temporary-tags-name" maxlength="160" placeholder="Temporary Tags - date">
-      </label>
+  <div class="card temporary-tags-shell" id="temporary-tags-workspace" hidden>
+    <div class="card-title temporary-tags-title">
+      <div>
+        <span id="temporary-tags-page-title">Custom Tag Batch</span>
+        <small id="temporary-tags-page-subtitle">Search Shopmonkey, choose vehicles, and build a custom batch</small>
+      </div>
+      <div class="temporary-tags-title-actions">
+        <button class="btn btn-secondary btn-sm" id="yard-tags-back" type="button">← Yard Tags</button>
+        <button class="btn btn-primary btn-sm" id="temporary-tags-new" type="button">+ New Batch</button>
+      </div>
     </div>
 
     <div id="temporary-tags-warning" class="temporary-tags-warning" role="status" hidden></div>
 
     <div class="temporary-tags-layout">
-      <section class="temporary-tags-picker" aria-labelledby="temporary-tags-picker-title">
+      <section class="temporary-tags-picker" id="temporary-tags-picker" aria-labelledby="temporary-tags-picker-title">
         <div class="temporary-tags-section-heading">
-          <div><strong id="temporary-tags-picker-title">Choose vehicles</strong><span>Projects, buybacks, and used-vehicle records</span></div>
-          <button class="btn btn-secondary btn-sm" id="temporary-tags-add-manual" type="button">+ Manual tag</button>
+          <div><strong id="temporary-tags-picker-title">Choose vehicles</strong><span id="temporary-tags-picker-scope">Shopmonkey orders</span></div>
+          <div class="temporary-tags-picker-actions">
+            <button class="btn btn-secondary btn-sm" id="temporary-tags-clear-scope" type="button" hidden>Show all</button>
+            <button class="btn btn-secondary btn-sm" id="temporary-tags-add-manual" type="button">+ Manual tag</button>
+          </div>
         </div>
+        <button class="btn btn-primary btn-block temporary-tags-add-selected-top" id="temporary-tags-add-selected" type="button">Add selected vehicles</button>
         <label class="temporary-tags-search">Search vehicles
           <input id="temporary-tags-search" type="search" placeholder="Agency, VIN, unit, quote, or vehicle…" autocomplete="off">
         </label>
+        <div class="temporary-tags-filters">
+          <label>Status
+            <select id="temporary-tags-status-filter">
+              <option value="all">All available vehicles</option>
+              <option value="at_dtm">At DTM</option>
+              <option value="needs_tag">At DTM — no tag</option>
+              <option value="tagged">Already tagged</option>
+              <option value="missing">Missing tag data</option>
+            </select>
+          </label>
+          <label>Customer
+            <select id="temporary-tags-customer-filter"><option value="">All customers</option></select>
+          </label>
+          <button class="btn btn-secondary btn-sm" id="temporary-tags-refresh" type="button">Refresh</button>
+        </div>
+        <div class="temporary-tags-selection-toolbar" id="temporary-tags-selection-toolbar">
+          <button class="btn btn-secondary btn-sm" id="temporary-tags-select-visible" type="button" disabled>Select all (0)</button>
+        </div>
+        <div class="temporary-tags-status-legend" id="temporary-tags-status-legend" aria-label="Vehicle status icon legend"></div>
+        <div class="shopmonkey-data-loading" id="temporary-tags-loading" data-yard-tags-loading role="status" aria-live="polite" hidden>
+          <span class="shopmonkey-data-spinner" aria-hidden="true"></span>
+          <strong>Loading Yard Tags</strong>
+          <small>Reading Shopmonkey vehicles and tagged status…</small>
+        </div>
         <div id="temporary-tags-candidates" class="temporary-tags-candidates"></div>
-        <button class="btn btn-primary btn-block" id="temporary-tags-add-selected" type="button">Add selected vehicles</button>
       </section>
 
       <section class="temporary-tags-editor" aria-labelledby="temporary-tags-editor-title">
-        <div class="temporary-tags-section-heading">
-          <div><strong id="temporary-tags-editor-title">Tag batch</strong><span id="temporary-tags-count">0 sheets</span></div>
+        <div class="temporary-tags-editor-head">
+          <div class="temporary-tags-editor-summary">
+            <strong id="temporary-tags-editor-title">Tag batch</strong>
+            <span id="temporary-tags-count">0 sheets</span>
+            <span id="temporary-tags-save-state" class="vehicle-sales-save-state" role="status"></span>
+          </div>
+          <div class="temporary-tags-name"><span>Generated batch name</span><strong id="temporary-tags-name">Yard Tags</strong></div>
+          <div class="temporary-tags-batch-actions">
+            <button class="btn btn-secondary btn-sm" id="temporary-tags-open-pdf" type="button">Open PDF</button>
+            <button class="btn btn-gold btn-sm" id="temporary-tags-print" type="button">Print Batch</button>
+            <button class="btn btn-primary btn-sm" id="temporary-tags-save" type="button">Save Tags</button>
+          </div>
+        </div>
+        <div class="temporary-tags-batch-tools">
+          <button class="btn btn-secondary btn-sm" id="temporary-tags-date-today" type="button">Apply Today’s Date to All</button>
+        </div>
+        <div class="temporary-tags-customer-guidance" id="temporary-tags-customer-guidance" hidden>
+          <div><strong id="temporary-tags-customer-name">Customer vehicles</strong><span>Included vehicles are listed first. Already-tagged vehicles start excluded. Missing a vehicle? Create its full VIN in Shopmonkey Lists → Vehicles, then refresh Yard Tags. It will join this customer’s projects when a later order uses it.</span></div>
+          <div class="temporary-tags-agency-override">
+            <label>Agency name on every tag<input id="temporary-tags-agency-override" maxlength="200" placeholder="Agency name"></label>
+            <button class="btn btn-secondary btn-sm" id="temporary-tags-agency-apply" type="button">Apply to All Tags</button>
+          </div>
         </div>
         <p id="temporary-tags-empty" class="temporary-tags-empty">Select vehicles or add a manual tag. Each vehicle prints on its own Letter sheet with a large tag and matching tear-off tag.</p>
         <div id="temporary-tags-items" class="temporary-tags-items"></div>
@@ -1784,6 +1875,137 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="temporary-tags-tagged-warning-modal" role="dialog" aria-modal="true" aria-labelledby="temporary-tags-tagged-warning-title" hidden>
+  <div class="modal temporary-tags-warning-modal">
+    <div class="modal-title" id="temporary-tags-tagged-warning-title">Some Vehicles Are Already Tagged</div>
+    <p>These vehicles are explicitly marked as tagged in Shopmonkey. Remove them from this batch, or include them anyway for a replacement or reprint.</p>
+    <ul id="temporary-tags-tagged-warning-list"></ul>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="temporary-tags-tagged-remove" type="button">Remove Tagged Vehicles</button>
+      <button class="btn btn-gold" id="temporary-tags-tagged-include" type="button">Include Anyway</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="temporary-tags-leave-warning-modal" role="dialog" aria-modal="true" aria-labelledby="temporary-tags-leave-warning-title" hidden>
+  <div class="modal temporary-tags-warning-modal">
+    <div class="modal-title" id="temporary-tags-leave-warning-title">Current Batch Is Not Finished</div>
+    <p id="temporary-tags-leave-warning-copy">This batch has not been saved or printed. Starting another batch will leave this work behind.</p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="temporary-tags-leave-cancel" type="button">Keep Working</button>
+      <button class="btn btn-danger" id="temporary-tags-leave-continue" type="button">Continue Anyway</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="yard-tags-delivered-modal" role="dialog" aria-modal="true" aria-labelledby="yard-tags-delivered-title" hidden>
+  <div class="modal yard-tags-delivered-modal">
+    <div class="modal-title">
+      <span id="yard-tags-delivered-title">Delivered in the Last 30 Days</span>
+      <button class="modal-close" id="yard-tags-delivered-close" type="button" aria-label="Close delivered vehicles">×</button>
+    </div>
+    <p class="project-modal-intro">Shopmonkey orders moved into the Delivered workflow during the last 30 days.</p>
+    <div class="yard-tags-vehicle-grid yard-tags-delivered-grid" id="yard-tags-delivered-list"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="yard-tags-delivered-done" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="yard-tag-single-modal" role="dialog" aria-modal="true" aria-labelledby="yard-tag-single-title" hidden>
+  <div class="modal yard-tag-single-modal">
+    <div class="modal-title">
+      <span id="yard-tag-single-title">Create New Yard Tag</span>
+      <button class="modal-close" id="yard-tag-single-close" type="button" aria-label="Close yard tag creator">×</button>
+    </div>
+    <div id="yard-tag-single-picker">
+      <label class="yard-tag-single-search">Select an existing Shopmonkey vehicle
+        <input id="yard-tag-single-search" type="search" placeholder="Search customer, vehicle, VIN, unit, order, or tag…" autocomplete="off">
+      </label>
+      <div class="yard-tag-single-results" id="yard-tag-single-results"></div>
+      <p class="yard-tag-single-shopmonkey-note">Can’t find it? Create the full VIN in Shopmonkey Lists → Vehicles, then refresh this list.</p>
+      <div class="yard-tag-single-picker-actions">
+        <button class="btn btn-secondary" id="yard-tag-single-refresh" type="button">Refresh Vehicles</button>
+        <button class="btn btn-secondary" id="yard-tag-single-manual" type="button">Enter Manually</button>
+      </div>
+    </div>
+    <div id="yard-tag-single-editor" hidden>
+      <div class="yard-tag-single-selected" id="yard-tag-single-selected"></div>
+      <div class="yard-tag-single-fields">
+        <label>Agency<textarea id="yard-tag-single-agency" maxlength="200" rows="1" placeholder="Agency name"></textarea></label>
+        <label>VIN<input id="yard-tag-single-vin" maxlength="17" placeholder="Full VIN or at least last 4"></label>
+        <label>Order / Quote #<input id="yard-tag-single-quote" maxlength="80" placeholder="Order or quote number"></label>
+        <label>Date received<input id="yard-tag-single-date" type="text" inputmode="numeric" maxlength="8" placeholder="MM/DD/YY"></label>
+      </div>
+      <div class="yard-tag-single-status" id="yard-tag-single-status" role="status" hidden></div>
+      <div class="yard-tag-single-editor-actions">
+        <button class="btn btn-secondary" id="yard-tag-single-change" type="button">Change Vehicle</button>
+        <button class="btn btn-secondary" id="yard-tag-single-another" type="button">Create Another Tag</button>
+        <span></span>
+        <button class="btn btn-secondary" id="yard-tag-single-save" type="button" hidden>Save Changes</button>
+        <button class="btn btn-secondary" id="yard-tag-single-download" type="button">Download PDF</button>
+        <button class="btn btn-gold" id="yard-tag-single-print" type="button">Print Tag</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="yard-tag-manual-warning-modal" role="dialog" aria-modal="true" aria-labelledby="yard-tag-manual-warning-title" hidden>
+  <div class="modal temporary-tags-warning-modal">
+    <div class="modal-title" id="yard-tag-manual-warning-title">Manual Tags Are Not Connected</div>
+    <p><strong>Recommended:</strong> first create the vehicle with its full VIN in Shopmonkey Lists → Vehicles, then refresh and select it here.</p>
+    <p>A manual tag has no Shopmonkey vehicle or order association when created, so tracking starts manually. A full VIN is still required; if that exact VIN later appears in Shopmonkey, the app can safely attach the saved tag.</p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="yard-tag-manual-warning-cancel" type="button">Go Back</button>
+      <button class="btn btn-danger" id="yard-tag-manual-warning-continue" type="button">Create Manual Tag Anyway</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay yard-tag-print-overlay" id="yard-tag-print-modal" role="dialog" aria-modal="true" aria-labelledby="yard-tag-print-title" hidden>
+  <div class="modal yard-tag-print-modal">
+    <div class="modal-title" id="yard-tag-print-title">Load Yard Tag Stock</div>
+    <p class="yard-tag-print-intro" id="yard-tag-print-intro">Before printing, load the yard-tag sheet into the DTM tag printer in the orientation shown below.</p>
+    <div class="yard-tag-print-callout">
+      <strong>Main tag on the left. Perforated strip on the right.</strong>
+      <span>Keep this left-to-right orientation when placing the sheet in the printer tray.</span>
+    </div>
+    <div class="yard-tag-print-diagram" role="img" aria-label="Yard-tag sheet orientation with the main tag on the left and the perforated strip on the right">
+      <div class="yard-tag-print-diagram-label">Sheet viewed from above</div>
+      <div class="yard-tag-print-sheet">
+        <div class="yard-tag-print-main">
+          <small>LEFT</small>
+          <strong>Main tag</strong>
+        </div>
+        <div class="yard-tag-print-perforation" aria-hidden="true"></div>
+        <div class="yard-tag-print-stub">
+          <small>RIGHT</small>
+          <strong>Perforated strip</strong>
+        </div>
+      </div>
+    </div>
+    <p class="yard-tag-print-note">Check the sheet orientation before continuing. The next button sends the job directly to this computer’s default printer.</p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="yard-tag-print-cancel" type="button">Cancel</button>
+      <button class="btn btn-gold" id="yard-tag-print-confirm" type="button">Print Tag</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay yard-tag-confirm-overlay" id="yard-tag-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="yard-tag-confirm-title" hidden>
+  <div class="modal yard-tag-confirm-modal">
+    <div class="modal-title" id="yard-tag-confirm-title">Mark Vehicle as Tagged?</div>
+    <p id="yard-tag-confirm-intro">The yard tag was sent to the printer. Mark this vehicle as tagged?</p>
+    <p class="yard-tag-confirm-warning" id="yard-tag-confirm-warning"><strong>Confirm the physical tag—not the print job.</strong> Continuing will set “Temporary Tag Printed and mounted to front” to Green in the Shopmonkey Vehicle — Intake inspection. If that inspection does not exist, the app will add it from the Shopmonkey template first.</p>
+    <div class="yard-tag-confirm-list" id="yard-tag-confirm-list"></div>
+    <p class="yard-tag-confirm-note" id="yard-tag-confirm-note" hidden></p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="yard-tag-confirm-later" type="button">Not Now</button>
+      <button class="btn btn-gold" id="yard-tag-confirm-save" type="button">Mark as Tagged</button>
+    </div>
+  </div>
+</div>
+
 
 <!-- ═══════════ VEHICLE BUYBACK / SALE RECORDS ═══════════ -->
 <div id="tab-vehicle-sales" class="main-content" hidden>
@@ -1797,8 +2019,11 @@
     </div>
     <div class="vehicle-sales-toolbar">
       <label class="vehicle-sales-search">
-        <span>Search</span>
-        <input id="vehicle-sales-search" type="search" placeholder="Buyer, seller, VIN, vehicle, or project…" autocomplete="off">
+        <span class="vehicle-sales-search-label">Search buyback and sale records</span>
+        <span class="vehicle-sales-search-field">
+          <span class="vehicle-sales-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg></span>
+          <input id="vehicle-sales-search" type="search" placeholder="Buyer, seller, VIN, vehicle, or project…" autocomplete="off">
+        </span>
       </label>
       <button class="btn btn-secondary btn-sm" id="vehicle-sales-refresh" type="button">Refresh</button>
     </div>
@@ -1813,6 +2038,7 @@
         <small id="vehicle-sales-editor-subtitle">New record</small>
       </div>
       <div class="vehicle-sales-title-actions">
+        <button class="btn btn-secondary btn-sm vehicle-sales-back" id="vehicle-sales-back" type="button">← Back</button>
         <span id="vehicle-sales-save-state" class="vehicle-sales-save-state" role="status">Saved</span>
         <button class="btn btn-secondary btn-sm" id="vehicle-sales-strip-documentation" type="button">Strip documentation</button>
         <button class="btn btn-gold btn-sm" id="vehicle-sales-print-pdf" type="button">Print PDF</button>
@@ -1824,7 +2050,6 @@
             <button class="pbe-build-action-danger" id="vehicle-sales-delete" type="button">Delete record and PDF</button>
           </div>
         </details>
-        <button class="btn btn-primary btn-sm" id="vehicle-sales-done" type="button">Done</button>
       </div>
     </div>
 
@@ -1945,8 +2170,47 @@
 <!-- ═══════════ PROJECTS TAB ═══════════ -->
 <div id="tab-projects" class="main-content" hidden>
 
-  <!-- List view -->
-  <div id="proj-list-view">
+  <!-- Shopmonkey-authoritative Projects. The legacy project UI remains below,
+       hidden and untouched, so it can be restored without a data migration. -->
+  <div id="sm-projects-view">
+    <div class="card sm-projects-shell">
+      <div class="card-title sm-projects-title">
+        <span>Projects <small class="sm-source-badge">Shopmonkey</small></span>
+        <button class="btn btn-secondary btn-sm" id="sm-projects-refresh" type="button">Refresh</button>
+      </div>
+      <div class="sm-projects-summary" id="sm-projects-summary">Loading Shopmonkey orders…</div>
+      <div class="sm-projects-controls">
+        <label class="sm-projects-search">
+          <span class="sm-projects-search-label">Search Shopmonkey projects</span>
+          <span class="sm-projects-search-field">
+            <span class="sm-projects-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg></span>
+            <input id="sm-projects-search" type="search" placeholder="Search customers, orders, vehicles, VINs, or tags…" autocomplete="off">
+          </span>
+        </label>
+        <div class="sm-tag-filter">
+          <span class="sm-tag-filter-label">Tags</span>
+          <details id="sm-projects-tag-filter">
+            <summary id="sm-projects-tag-filter-summary">All tags</summary>
+            <div class="sm-tag-filter-menu">
+              <div class="sm-tag-filter-options" id="sm-projects-tag-filter-options"></div>
+              <button type="button" id="sm-projects-tag-filter-clear">Clear tags</button>
+            </div>
+          </details>
+        </div>
+        <label class="sm-projects-check"><input id="sm-projects-archived" type="checkbox" checked> Include archived</label>
+      </div>
+      <div id="sm-projects-status" class="proj-form-status" hidden></div>
+      <div class="shopmonkey-data-loading" id="sm-projects-loading" role="status" aria-live="polite">
+        <span class="shopmonkey-data-spinner" aria-hidden="true"></span>
+        <strong>Loading Shopmonkey projects</strong>
+        <small>Reading customers, orders, vehicles, workflows, and tags…</small>
+      </div>
+      <div id="sm-projects-groups"></div>
+    </div>
+  </div>
+
+  <!-- Archived legacy Projects UI -->
+  <div id="proj-list-view" hidden>
     <div class="card">
       <div class="card-title">
         <span>Projects <small class="operations-readonly-badge" id="projects-readonly-badge" hidden>Read only</small></span>
@@ -2142,7 +2406,10 @@
   <div id="proj-build-editor" hidden>
     <div id="pbe-header">
       <div id="pbe-unit-info"></div>
-      <button class="btn btn-secondary btn-sm" id="pbe-back-btn">← Return to Project</button>
+      <div class="pbe-context-actions">
+        <button class="btn btn-gold btn-sm" id="pbe-shopmonkey-generate" type="button" hidden>Generate &amp; Open</button>
+        <button class="btn btn-secondary btn-sm" id="pbe-back-btn">← Return to Project</button>
+      </div>
     </div>
     <div id="pbe-readonly-banner" class="pbe-readonly-banner" hidden>
       <div><strong id="pbe-readonly-title">Finalized build — view only</strong><span id="pbe-readonly-help">This is the normal build screen, locked against changes.</span></div>
@@ -2283,6 +2550,57 @@
   </div><!-- end proj-build-editor -->
 
 </div><!-- end tab-projects -->
+
+<div class="modal-overlay" id="sm-build-setup-modal" role="dialog" aria-modal="true" aria-labelledby="sm-build-setup-title" hidden>
+  <div class="modal project-simple-modal">
+    <div class="modal-title">
+      <span id="sm-build-setup-title">Create Pre-Viz Sheet</span>
+      <button class="modal-close" id="sm-build-setup-close" type="button" aria-label="Close Pre-Viz setup">×</button>
+    </div>
+    <p class="project-modal-intro" id="sm-build-setup-order"></p>
+    <form id="sm-build-setup-form">
+      <div class="form-group">
+        <label for="sm-build-layout">Vehicle layout</label>
+        <select id="sm-build-layout" required></select>
+        <div class="field-hint">This selects the current build-sheet creator layout; it does not change Shopmonkey.</div>
+      </div>
+      <div class="form-group">
+        <label for="sm-build-type">Build type</label>
+        <input id="sm-build-type" type="text" maxlength="80" value="Patrol" required>
+      </div>
+      <div class="form-group">
+        <label for="sm-build-preset">Starting preset</label>
+        <select id="sm-build-preset"></select>
+      </div>
+      <div id="sm-build-setup-status" class="proj-form-status" hidden></div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="sm-build-setup-cancel" type="button">Cancel</button>
+        <button class="btn btn-primary" id="sm-build-setup-submit" type="submit">Open Pre-Viz Builder</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-overlay" id="sm-strip-link-modal" role="dialog" aria-modal="true" aria-labelledby="sm-strip-link-title" hidden>
+  <div class="modal sm-strip-link-modal">
+    <div class="modal-title">
+      <span id="sm-strip-link-title">Link to Strip Order</span>
+      <button class="modal-close" id="sm-strip-link-close" type="button" aria-label="Close strip order picker">×</button>
+    </div>
+    <p class="project-modal-intro">Choose the Shopmonkey order for the vehicle being stripped. This relationship is stored only in Vehicle Builder.</p>
+    <label class="sm-strip-link-search">Search orders
+      <input id="sm-strip-link-search" type="search" placeholder="Order, customer, vehicle, VIN, unit, workflow, or tag…" autocomplete="off">
+    </label>
+    <div class="sm-strip-link-candidates" id="sm-strip-link-candidates"></div>
+    <div id="sm-strip-link-status" class="proj-form-status" hidden></div>
+    <div class="modal-actions sm-strip-link-actions">
+      <button class="btn btn-danger" id="sm-strip-link-remove" type="button" hidden>Remove Link</button>
+      <span></span>
+      <button class="btn btn-secondary" id="sm-strip-link-cancel" type="button">Cancel</button>
+      <button class="btn btn-primary" id="sm-strip-link-save" type="button">Link Strip Order</button>
+    </div>
+  </div>
+</div>
 
 <div class="modal-overlay" id="project-inactive-modal" role="dialog" aria-modal="true" aria-labelledby="project-inactive-title" hidden>
   <div class="modal project-simple-modal">
@@ -3508,6 +3826,7 @@
 <script src="/ui/js/projects/build_editor.js?v={{APP_VERSION}}"></script>
 <script src="/ui/js/projects/individual_modal.js?v={{APP_VERSION}}"></script>
 <script src="/ui/js/projects/wizard.js?v={{APP_VERSION}}"></script>
+<script src="/ui/js/shopmonkey_projects.js?v={{APP_VERSION}}"></script>
 <script src="/ui/js/projects/index.js?v={{APP_VERSION}}"></script>
 <script src="/ui/js/strip_documentation.js?v={{APP_VERSION}}"></script>
 <script src="/ui/js/vehicle_sales.js?v={{APP_VERSION}}"></script>

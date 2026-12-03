@@ -328,6 +328,10 @@ function _ptBind() {
 
 window.initProjectsTab = async function () {
   if (!_PT.inited) { _ptBind(); _PT.inited = true; }
+  if (typeof window.initShopmonkeyProjectsTab === "function") {
+    await window.initShopmonkeyProjectsTab();
+    return;
+  }
   // Select the list at navigation time. A refresh finishing later must not
   // dismiss a detail/editor the user opened while the request was pending.
   _ptShowList(_PT.listMode);

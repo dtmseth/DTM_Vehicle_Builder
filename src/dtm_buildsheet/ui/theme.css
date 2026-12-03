@@ -113,6 +113,23 @@ html[data-theme="dark"] .btn-secondary:hover { background: #1d3048; border-color
 html[data-theme="dark"] .btn-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); }
 html[data-theme="dark"] .btn-gold { color: #1d2430; }
 
+/* Shopmonkey project chips keep the provider colors readable in dark mode. */
+html[data-theme="dark"] .sm-projects-controls,
+html[data-theme="dark"] .sm-customer-group,
+html[data-theme="dark"] .sm-customer-group > summary {
+  border-color: var(--border);
+  color: var(--text);
+}
+html[data-theme="dark"] .sm-projects-controls,
+html[data-theme="dark"] .sm-customer-group > summary { background: var(--surface-2); }
+html[data-theme="dark"] .sm-customer-group { background: var(--surface); }
+html[data-theme="dark"] .sm-tag-color-blue { background:#17395f; border-color:#3978b7; color:#b9dcff; }
+html[data-theme="dark"] .sm-tag-color-green { background:#163d2d; border-color:#2d7b57; color:#a8e8c8; }
+html[data-theme="dark"] .sm-tag-color-orange { background:#4a2d18; border-color:#9b6132; color:#ffd0a1; }
+html[data-theme="dark"] .sm-tag-color-yellow { background:#403817; border-color:#8d7b31; color:#ffea91; }
+html[data-theme="dark"] .sm-order-status-card { background:#252b35; border-color:#454d5a; color:#eef1f5; }
+html[data-theme="dark"] .sm-authorized { background:#20ad6b; color:#fff; box-shadow:0 0 0 2px rgba(32,173,107,.22); }
+
 /* Reusable panels, menus, dialogs, and raised rows. */
 html[data-theme="dark"] :where(
   .modal,
@@ -778,6 +795,8 @@ html[data-theme="dark"] .shopmonkey-customer-rule-card { background: #141f2f; bo
 html[data-theme="dark"] .shopmonkey-pricing-advanced { background: #101a29; border-color: #26364d; }
 html[data-theme="dark"] .shopmonkey-brand-rule { background: #0f1927; border-color: #29394f; }
 html[data-theme="dark"] .shopmonkey-picker-menu { background: #111b2a; border-color: #40536d; }
+html[data-theme="dark"] .vehicle-yard-status.is-arrived { background: transparent; border: 0; color: #67aef5; }
+html[data-theme="dark"] .vehicle-yard-status.is-tagged { background: transparent; border: 0; color: #57c78b; }
 
 /* Pricing Center rule tones stay subdued against the dark workspace. */
 html[data-theme="dark"] .pricing-rule-pill-discount { background: var(--success-bg); border-color: var(--success-border); color: var(--success-text); }

@@ -132,38 +132,154 @@ class ShopmonkeyApiClient:
         path: str,
         *,
         operation: str,
+        params: dict | None = None,
         page_size: int = 100,
         max_records: int = 5000,
+        union_passes: int = 1,
     ) -> list[dict]:
-        """Return one bounded, paginated Shopmonkey collection."""
+        """Return one bounded Shopmonkey collection, optionally unioning unstable passes."""
         records: list[dict] = []
-        skip = 0
-        while len(records) < max_records:
-            limit = min(page_size, max_records - len(records))
-            payload = self._request(
-                "GET",
-                path,
-                operation=operation,
-                params={"limit": limit, "skip": skip},
-            )
-            batch = payload.get("data") or []
-            if not isinstance(batch, list):
-                raise ShopmonkeyApiError("unparseable_response")
-            records.extend(
-                row for row in batch if isinstance(row, dict) and not row.get("deleted")
-            )
-            meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
-            if ("hasMore" in meta and not meta.get("hasMore")) or (
-                "hasMore" not in meta and len(batch) < limit
-            ):
+        positions: dict[str, int] = {}
+        reported_total: int | None = None
+        passes = max(1, min(int(union_passes), 3))
+        for _pass in range(passes):
+            skip = 0
+            fetched = 0
+            while fetched < max_records:
+                limit = min(page_size, max_records - fetched)
+                page_params = dict(params or {})
+                page_params.update({"limit": limit, "skip": skip})
+                payload = self._request(
+                    "GET",
+                    path,
+                    operation=operation,
+                    params=page_params,
+                )
+                batch = payload.get("data") or []
+                if not isinstance(batch, list):
+                    raise ShopmonkeyApiError("unparseable_response")
+                for row in batch:
+                    if not isinstance(row, dict) or row.get("deleted"):
+                        continue
+                    record_id = str(row.get("id") or "").strip()
+                    if record_id and record_id in positions:
+                        records[positions[record_id]] = row
+                    else:
+                        if record_id:
+                            positions[record_id] = len(records)
+                        records.append(row)
+                fetched += len(batch)
+                meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+                try:
+                    reported_total = max(reported_total or 0, int(meta.get("total")))
+                except (TypeError, ValueError):
+                    pass
+                if ("hasMore" in meta and not meta.get("hasMore")) or (
+                    "hasMore" not in meta and len(batch) < limit
+                ):
+                    break
+                if not batch:
+                    break
+                skip += len(batch)
+            if reported_total is not None and len(records) >= min(reported_total, max_records):
                 break
-            if not batch:
-                break
-            skip += len(batch)
         return records[:max_records]
 
     def list_labels(self) -> list[dict]:
         return self._list_records("/label", operation="label_list")
+
+    def list_orders(self) -> list[dict]:
+        """Return all non-deleted orders, including archived orders."""
+        return self._list_records(
+            "/order", operation="order_list", max_records=20000, union_passes=3,
+        )
+
+    def list_vehicle_orders(self, vehicle_id: str) -> list[dict]:
+        """Return orders through Shopmonkey's stable vehicle relationship route."""
+        safe_vehicle_id = quote(str(vehicle_id or "").strip(), safe="")
+        if not safe_vehicle_id:
+            raise ValueError("vehicle_id is required")
+        return self._list_records(
+            f"/vehicle/{safe_vehicle_id}/order",
+            operation="vehicle_order_list",
+            max_records=2000,
+        )
+
+    def list_vehicles(self) -> list[dict]:
+        return self._list_records(
+            "/vehicle", operation="vehicle_list", max_records=20000, union_passes=3,
+        )
+
+    def list_workflow_statuses(self) -> list[dict]:
+        return self._list_records(
+            "/workflow_status", operation="workflow_status_list", max_records=2000
+        )
+
+    def list_inspections(self) -> list[dict]:
+        """Return inspections with their nested items for order status checks."""
+        return self._list_records(
+            "/inspection", operation="inspection_list", max_records=20000
+        )
+
+    def list_inspection_templates(self) -> list[dict]:
+        return self._list_records(
+            "/inspection_template",
+            operation="inspection_template_list",
+            max_records=2000,
+        )
+
+    def create_inspection_from_template(self, order_id: str, template_id: str) -> dict:
+        safe_order_id = str(order_id or "").strip()
+        safe_template_id = str(template_id or "").strip()
+        if not safe_order_id or not safe_template_id:
+            raise ValueError("order_id and template_id are required")
+        payload = self._request(
+            "POST",
+            "/inspection",
+            operation="inspection_create_from_template",
+            body={
+                "orderId": safe_order_id,
+                "fromInspectionTemplateId": safe_template_id,
+            },
+        )
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            raise ShopmonkeyApiError("unparseable_response")
+        return data
+
+    def update_inspection_item_status(
+        self, inspection_id: str, item_id: str, *, status: str,
+    ) -> dict:
+        if status not in {"Green", "Yellow", "Red", "NotApplicable"}:
+            raise ValueError("Invalid Shopmonkey inspection status")
+        safe_inspection_id = quote(str(inspection_id or "").strip(), safe="")
+        safe_item_id = quote(str(item_id or "").strip(), safe="")
+        if not safe_inspection_id or not safe_item_id:
+            raise ValueError("inspection_id and item_id are required")
+        payload = self._request(
+            "PUT",
+            f"/inspection/{safe_inspection_id}/item/{safe_item_id}",
+            operation="inspection_item_status_update",
+            body={"status": status},
+        )
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            raise ShopmonkeyApiError("unparseable_response")
+        return data
+
+    def find_inspection_item(self, item_id: str) -> dict:
+        safe_item_id = quote(str(item_id or "").strip(), safe="")
+        if not safe_item_id:
+            raise ValueError("item_id is required")
+        payload = self._request(
+            "GET",
+            f"/inspection/item/{safe_item_id}",
+            operation="inspection_item_readback",
+        )
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            raise ShopmonkeyApiError("unparseable_response")
+        return data
 
     def list_brands(self) -> list[dict]:
         return self._list_records("/brand", operation="brand_list")

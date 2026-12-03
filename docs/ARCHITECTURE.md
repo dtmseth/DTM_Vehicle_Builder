@@ -49,6 +49,8 @@ On first run they are copied into `workspace/`, which becomes the mutable area f
 - user-created presets (`workspace/presets/` — bundled app; dev writes to `resources/presets/`)
 - per-record agency data (`workspace/agencies/{agency_id}.json`)
 - per-record sales-rep data (`workspace/sales_reps/{rep_id}.json`)
+- minimal Shopmonkey order-to-draft workspaces, Builder-only strip-order links,
+  and exact-VIN yard-tag print history
 
 `workspace/` is git-ignored. It lives in `{repo}/workspace/` in dev mode and in the OS user
 data folder in a packaged app.
@@ -109,12 +111,15 @@ derived from acceptance plus Scheduled Week. **Must Deliver On** uses the 60-day
 the separate manual override date is present; keeping both fields prevents later calculation from
 silently erasing an explicit commitment.
 
-**Projects tab** manages the full project lifecycle:
-- `#proj-list-view` — one list surface with Active / Inactive / Completed status tabs; Completed
-  retains Agency → Build Year grouping
-- `#proj-detail-view` — detail view with Overview / Edit sub-tabs and build actions on the cards
-- `#proj-editor` — 4-step wizard for new projects only
-- `#proj-build-editor` — embedded build editor (in-place; no tab switch required)
+**Projects tab** is Shopmonkey-authoritative. `#sm-projects-view` groups every
+Shopmonkey order by customer and surfaces order, customer, and vehicle tags.
+`shopmonkey_project_service.py` is the boundary: provider fields are live data;
+the app owns only the small order-to-draft attachment under
+`workspace/shopmonkey_builds/`. `#proj-build-editor` remains the established
+embedded editor and receives a compatibility context for the selected order.
+The old `#proj-list-view`, `#proj-detail-view`, and `#proj-editor` DOM and route
+code remain archived and hidden for recovery, but normal navigation does not
+load their project database.
 
 **Settings** has **General** and **Advanced** header tabs. General contains project defaults,
 agencies, sales reps, presets, and QuickBooks. Advanced contains placements/fixtures, sizes, the

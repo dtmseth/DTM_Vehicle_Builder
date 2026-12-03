@@ -61,9 +61,15 @@ def required_capabilities(method: str, raw_path: str) -> frozenset[Capability]:
             return frozenset({Capability.PRICING_IMPORT})
         return frozenset({Capability.PRICING_VIEW})
 
-    # Yard tags are read-oriented operational paperwork. Office users and Shop
-    # users may both select known vehicles, save a batch, and print it.
+    # Office and Shop users may prepare and print yard tags. Explicitly marking
+    # the physical tag mounted writes the Shopmonkey intake inspection status.
     if path.startswith("/api/temporary-tags"):
+        if path in {
+            "/api/temporary-tags/confirm-tagged",
+            "/api/temporary-tags/mark-tagged",
+            "/api/temporary-tags/mark-untagged",
+        }:
+            return frozenset({Capability.PROJECTS_EDIT, Capability.OPERATIONS_SHOP_UPDATE})
         return frozenset({Capability.PROJECTS_VIEW, Capability.OPERATIONS_VIEW})
 
     # Buyback / sale records contain purchase and buyer information.  Staff
@@ -201,6 +207,12 @@ def _quickbooks_capabilities(method: str, path: str) -> frozenset[Capability]:
 
 def _shopmonkey_capabilities(method: str, path: str) -> frozenset[Capability]:
     """Keep provider credentials admin-only while staff can review cleanup data."""
+    if path in {"/api/shopmonkey/projects", "/api/shopmonkey/projects/snapshot"}:
+        return frozenset({Capability.PROJECTS_VIEW})
+    if path.startswith("/api/shopmonkey/projects/") and path.endswith((
+        "/build", "/generate", "/vehicle-sale", "/strip-link",
+    )):
+        return frozenset({Capability.PROJECTS_EDIT})
     if method == "POST" and path in {
         "/api/shopmonkey/connect",
         "/api/shopmonkey/disconnect",

@@ -40,8 +40,14 @@
   function _setBusy(button, busy, busyLabel) {
     if (!button) return;
     if (busy) button.dataset.originalLabel = button.textContent;
+    button.dataset.shopmonkeyBusy = busy ? "true" : "false";
     button.disabled = busy;
     button.textContent = busy ? busyLabel : (button.dataset.originalLabel || button.textContent);
+  }
+
+  function _setDataLoading(id, loading) {
+    const host = $(id);
+    if (host) host.hidden = !loading;
   }
 
   function _formatDate(value) {
@@ -85,8 +91,14 @@
   }
 
   async function _loadStatus() {
-    const status = await api("/api/shopmonkey/status");
-    _renderStatus(status);
+    _setDataLoading("shopmonkey-settings-loading", true);
+    let status;
+    try {
+      status = await api("/api/shopmonkey/status");
+      _renderStatus(status);
+    } finally {
+      _setDataLoading("shopmonkey-settings-loading", false);
+    }
     if (status?.connected && !_pricingLoaded) await _loadPricing();
     return status;
   }
@@ -390,6 +402,7 @@
   async function _loadPricing(force = false) {
     if (_pricingLoaded && !force) return;
     const button = $("shopmonkey-pricing-reload");
+    _setDataLoading("shopmonkey-pricing-loading", true);
     _setBusy(button, true, "Loading…");
     try {
       const [result, references] = await Promise.all([
@@ -419,6 +432,7 @@
       _renderPricing();
       _renderPricingHealth(result.hosted_health, result.persisted);
     } finally {
+      _setDataLoading("shopmonkey-pricing-loading", false);
       _setBusy(button, false);
     }
   }

@@ -262,6 +262,18 @@ def test_vehicle_sale_workspace_is_staff_admin_only_and_vehicle_cards_use_focuse
     assert "if (!_vehicleSaleActive)" in sales
     assert "scrollbar-gutter:stable" in styles
     assert "#vehicle-sales-years{min-height:280px}" in styles
+    assert "vehicle-sales-search-icon" in html
+    assert ".vehicle-sales-search input{box-sizing:border-box;width:100%;height:42px" in styles
+    assert ".vehicle-sales-toolbar #vehicle-sales-refresh{box-sizing:border-box;height:42px" in styles
+    assert 'id="vehicle-sales-back" type="button">← Back</button>' in html
+    assert '$("vehicle-sales-back")?.addEventListener("click", _vehicleSaleFinishEditing)' in sales
+    assert "<b>VIN</b>" in sales
+    assert "<b>Purchased from</b>" in sales
+    assert "<b>Buyer</b>" in sales
+    assert ".vehicle-sales-record-details{display:grid;gap:5px}" in styles
+    assert "grid-template-columns:100px minmax(0,1fr)" in styles
+    assert "font-size:11.5px" in styles
+    assert ".vehicle-sales-record-meta b,.vehicle-sales-record-meta small{font-size:11.5px" in styles
     assert "_ptFocusedBuildActionsMarkup" in builds
     assert "Vehicle details &amp; records" in builds
     assert "Unit info, quotes, notes, and buyback / sale" in builds

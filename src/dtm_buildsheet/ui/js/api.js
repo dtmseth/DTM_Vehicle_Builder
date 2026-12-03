@@ -27,6 +27,41 @@ const api = (path, body) =>
     }
   });
 
+// Display-only snapshots make read-heavy Shopmonkey pages useful immediately
+// after the app opens. Every page still starts a cache-bypassing API request;
+// snapshots are never sent back to Shopmonkey or treated as write authority.
+const _SHOPMONKEY_SNAPSHOT_PREFIX = "dtm.shopmonkey.snapshot.v1.";
+window.ShopmonkeyReadCache = Object.freeze({
+  read(name, maxAgeMs = 6 * 60 * 60 * 1000) {
+    const key = `${_SHOPMONKEY_SNAPSHOT_PREFIX}${name}`;
+    try {
+      const snapshot = JSON.parse(window.localStorage.getItem(key) || "null");
+      const savedAt = Number(snapshot?.saved_at || 0);
+      if (!savedAt || Date.now() - savedAt > maxAgeMs || snapshot?.value == null) {
+        window.localStorage.removeItem(key);
+        return null;
+      }
+      return {value: snapshot.value, savedAt};
+    } catch (_) {
+      try { window.localStorage.removeItem(key); } catch (_) { /* Storage unavailable. */ }
+      return null;
+    }
+  },
+  write(name, value) {
+    try {
+      window.localStorage.setItem(
+        `${_SHOPMONKEY_SNAPSHOT_PREFIX}${name}`,
+        JSON.stringify({saved_at: Date.now(), value}),
+      );
+    } catch (_) { /* A full or unavailable cache must never block live data. */ }
+  },
+  remove(...names) {
+    names.forEach(name => {
+      try { window.localStorage.removeItem(`${_SHOPMONKEY_SNAPSHOT_PREFIX}${name}`); } catch (_) { /* noop */ }
+    });
+  },
+});
+
 let _quickBooksConnectionAttempt = null;
 
 async function connectQuickBooksInPrivateBrowser() {

@@ -320,6 +320,47 @@ def find_record_for_vehicle(
     )
 
 
+def record_for_shopmonkey_order(order: dict[str, Any], paths: AppPaths) -> dict[str, Any]:
+    """Open or create a purchase/sale record using only an exact VIN match."""
+    vehicle = order.get("vehicle") if isinstance(order.get("vehicle"), dict) else {}
+    customer = order.get("customer") if isinstance(order.get("customer"), dict) else {}
+    vin = _normalized_vin(vehicle.get("vin"))
+    if len(vin) != 17:
+        raise ValueError("A complete 17-character VIN is required for purchase / sale information")
+    _sync_from_cloud(paths)
+    matches = [
+        record for record in _load_local_records(paths)
+        if _normalized_vin(record.get("vin")) == vin
+    ]
+    if len(matches) > 1:
+        raise ValueError("More than one purchase / sale record has this VIN; resolve the duplicate first")
+    linked_values = {
+        "project_agency": str(customer.get("name") or "").strip(),
+        "vehicle_unit_number": str(vehicle.get("unit") or "").strip(),
+        "purchased_from": str(customer.get("name") or "").strip(),
+        "vehicle_year": str(vehicle.get("year") or "").strip(),
+        "vehicle_make": str(vehicle.get("make") or "").strip(),
+        "vehicle_model": str(vehicle.get("model") or "").strip(),
+        "vehicle_color": str(vehicle.get("color") or "").strip(),
+        "vin": vin,
+        "quote_number": str(order.get("number") or "").strip(),
+    }
+    if matches:
+        record = dict(matches[0])
+        changed = False
+        for field, value in linked_values.items():
+            if value and not str(record.get(field) or "").strip():
+                record[field] = value
+                changed = True
+        return save_record(record, paths)["record"] if changed else matches[0]
+    return save_record(_normalize_record({
+        "record_id": str(uuid.uuid4()),
+        "record_year": _current_year(),
+        "prepared_by": _actor_name(),
+        **linked_values,
+    }), paths)["record"]
+
+
 def find_build_vehicle_matches(
     *,
     vin: str,

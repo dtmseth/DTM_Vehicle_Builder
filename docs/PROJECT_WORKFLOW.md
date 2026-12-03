@@ -1,10 +1,96 @@
 # Project Workflow
 
-How data flows from a project record to a generated build sheet.
+How Shopmonkey order data flows to a generated build sheet.
+
+> **Current system:** Shopmonkey is authoritative for customers, orders,
+> vehicles, workflow, and all three tag scopes. One Shopmonkey order is one
+> project. The app stores only an order-to-draft build workspace and generated
+> output pointer. The ProjectRecord workflow documented below is archived
+> compatibility behavior and is not exposed by the Projects tab.
+
+## Current Shopmonkey flow
+
+```text
+Shopmonkey Customer
+  └── Shopmonkey Order (project identity)
+        ├── Shopmonkey Vehicle
+        ├── order/customer/vehicle tags
+        └── deterministic draft_id ──► BuildDraft
+                                      (parts, notes, placements, render context)
+```
+
+The Projects page reads `/api/shopmonkey/projects`, groups every non-deleted
+order by customer, and includes archived orders. Starting a build creates only
+`workspace/shopmonkey_builds/{order_id}.json` plus the existing shared draft;
+it never copies Shopmonkey customer/order/vehicle fields into a local project
+database. Those fields are rehydrated when the build opens. Temporary-tag
+autofill uses the same Shopmonkey order projection. The order action menu opens
+the existing builder as a Pre-Viz sheet, prepares one yard-tag batch item, opens
+or creates purchase/sale information by exact 17-character VIN, and maintains
+a Builder-only link to a separate Shopmonkey strip order.
+
+Customer-level yard-tag actions open the Yard Tags workspace scoped to that
+customer. Yard Tags is strictly vehicle-first: only Shopmonkey vehicle records
+with a full VIN surface, and any connected order context is displayed on that
+vehicle. Vehicleless orders and vehicle records without a full VIN are excluded.
+Its dashboard separates Shopmonkey vehicles carrying the exact
+`Vehicle at DTM` tag that still need a tag from vehicles whose Shopmonkey
+`Vehicle — Intake` inspection has the exact
+`Temporary Tag Printed and mounted to front` item set to Green. Two status tabs show
+the counts and switch between the needs-tag and tagged vehicle lists. Orders in
+the exact Shopmonkey `Delivered` workflow are excluded from
+active Yard Tags and selection lists; a secondary modal uses
+`workflowStatusDate` to show deliveries from the last 30 days. Customer batches
+preselect untagged VINs and leave tagged VINs available but unchecked.
+Single-tag creation searches both ordered and orderless Shopmonkey vehicles by
+full VIN, with editable prefilled fields, native PDF download, direct
+print, and a handoff into the full batch editor. After a direct print, a top-layer
+modal asks whether to mark every full-VIN vehicle as tagged; submitting the print
+job alone only records the print timestamp. Confirming a physically mounted tag
+sets the exact inspection item to Green and verifies the provider readback. If
+the order has no intake inspection, the app first creates one from the single
+matching Shopmonkey inspection template. Each editable tag is owned by its
+vehicle record; a batch is only a temporary print composition. Generated batch
+names contain each unique agency represented followed by the creation date.
+When a vehicle arrives before its quote, the user creates it first in Shopmonkey
+Lists → Vehicles. The app can save the tag against that Shopmonkey vehicle and
+automatically attach the same tag record when a later order uses the vehicle.
+Manual entry remains available only behind a warning that it has no Shopmonkey
+association when created. Every tag requires a full 17-character VIN before it
+can be saved or output; that exact VIN allows a later Shopmonkey vehicle/order
+to attach safely. Historical partial-VIN tags appear in a correction queue and
+cannot be reprinted until corrected.
+When that order becomes available, the app automatically synchronizes the
+confirmed physical-tag state to the Shopmonkey intake inspection; no manual sync
+button is required. Exact-VIN refresh also replaces stale saved vehicle summaries
+with current Shopmonkey year/make/model data.
+Legacy `STOCK Arrivals` tag records belong to ICE and migrate as owner-confirmed
+printed/tagged vehicles; a STOCK record without a full VIN stays in the correction queue.
+Legacy TAT tag records are likewise owner-confirmed tagged and reconcile to the
+full-VIN TAT vehicle records rather than surfacing empty vehicle/order placeholders.
+
+Batch creation has two presentations over the same vehicle-owned tag records. A
+custom batch uses a full-size searchable, status/customer-filtered Shopmonkey
+sidebar and an editable print card; adding already-tagged vehicles requires
+explicit confirmation. A customer batch has no sidebar. It lists all active,
+non-archived customer vehicles with included vehicles first, tagged vehicles
+excluded by default, missing tag data highlighted, and an option to apply one
+agency name to every included tag. Delivered and archived orders never appear
+as customer-batch choices. Starting another batch warns when the current work
+is unsaved or has not all been printed. Tags are reopened from their vehicle,
+not from a saved-batch picker.
+
+The current build editor remains `#proj-build-editor`. Shopmonkey supplies its
+project/vehicle context; manifest, preview, preset, notes, and generation code
+continue using the established draft APIs.
 
 ---
 
-## Data model hierarchy
+## Archived legacy ProjectRecord workflow
+
+---
+
+### Data model hierarchy
 
 ```
 ProjectRecord                        workspace/projects/{project_id}/project.json
@@ -34,7 +120,9 @@ A **Preset** is a reusable parts template that seeds a new BuildDraft. Applying 
 | Canonical used vehicles | `workspace/used_vehicles/{used_vehicle_id}.json` — synced from SharePoint `/Used Vehicles/Record Data/` | `app/services/used_vehicle_service.py` |
 | Buyback/sale records | `workspace/vehicle_sales/{record_id}.json` | `app/services/vehicle_sale_service.py` |
 | Strip records and PDFs | `workspace/strip_documentation/{record_id}.json` and `workspace/output/strip_documentation/` — synced under `/Strip Documentation/` | `app/services/strip_documentation_service.py` |
-| Temporary tag batches | `workspace/temporary_vehicle_tags/{batch_id}.json`; flattened PDFs under `workspace/output/Forms/Temporary Vehicle Tags/{year}/` | `app/services/temporary_tag_service.py` |
+| Vehicle-owned temporary tags | `workspace/temporary_vehicle_tags_by_vehicle/{tag_record_id}.json`; legacy/print-composition batches remain under `workspace/temporary_vehicle_tags/`; flattened PDFs under `workspace/output/Forms/Temporary Vehicle Tags/{year}/` | `app/services/temporary_tag_service.py` |
+| Yard-tag print history | `workspace/temporary_vehicle_tag_prints.json`; exact VIN, last successful printer submission, and count | `app/services/yard_tag_status_service.py` |
+| Shopmonkey strip-order links | `workspace/shopmonkey_order_links.json`; Builder order ID → strip order ID only | `app/services/shopmonkey_project_service.py` |
 | Generated outputs | Timestamped local files in `workspace/output/`; PDF-only cloud distribution | `generation_service.py`, `export_service.py`, `company_vehicle_folder_service.py`, `shop_publication_service.py` |
 
 ---
@@ -56,6 +144,8 @@ A **Preset** is a reusable parts template that seeds a new BuildDraft. Applying 
 | Buyback/sale records | `GET/POST /api/vehicle-sales/*` | `vehicle_sale_service.py` |
 | Strip intake and technician documentation | `GET/POST /api/strip-documentation/*` | `strip_documentation_service.py` |
 | List vehicle choices and save/open/print temporary-tag batches | `GET/POST /api/temporary-tags/*` | `temporary_tag_service.py` |
+| Open exact-VIN purchase/sale information | `POST /api/shopmonkey/projects/{id}/vehicle-sale` | `shopmonkey_project_service.py` → `vehicle_sale_service.py` |
+| Link/unlink a Builder order to its strip order | `POST /api/shopmonkey/projects/{id}/strip-link` | `shopmonkey_project_service.py` |
 
 ---
 

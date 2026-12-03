@@ -127,7 +127,10 @@ async function _pbeSaveNotes(flush = false) {
   _pbeSetNotesStatus("Saving notes…");
   try {
     const notes = _pbeNotesPayload();
-    if (_PT.pbeIndividual && _PT.pbeProject && _PT.pbeUnit) {
+    if (
+      _PT.pbeIndividual && _PT.pbeProject && _PT.pbeUnit &&
+      _PT.pbeProject.source_system !== "shopmonkey"
+    ) {
       const unitNotes = notes["INSTALLATION NOTES"]?.[0] || "";
       const deliveryRequirements = notes["DELIVERY REQUIREMENTS"]?.[0] || "";
       const expectedNotes = String(_PT.pbeIndividual.notes || "");
@@ -460,7 +463,24 @@ async function _ptShowBuildEditor(draftId, unit, project, returnTab, individual)
     vinTail ? `VIN ${vinTail}` : null,
     estimateNumber ? `Estimate #${estimateNumber}` : null,
   ].filter(Boolean).join(" · ");
-  $("pbe-unit-info").textContent = parts;
+  const unitInfo = $("pbe-unit-info");
+  if (
+    project?.source_system === "shopmonkey" &&
+    typeof window.SMProjects_buildHeaderMarkup === "function"
+  ) {
+    unitInfo.innerHTML = window.SMProjects_buildHeaderMarkup(
+      project, unit, individual, vmLabel,
+    );
+  } else {
+    unitInfo.textContent = parts;
+  }
+
+  const applyGroup = $("pbe-apply-group-btn");
+  if (applyGroup) applyGroup.hidden = project?.source_system === "shopmonkey";
+  const shopmonkeyGenerate = $("pbe-shopmonkey-generate");
+  if (shopmonkeyGenerate) shopmonkeyGenerate.hidden = project?.source_system !== "shopmonkey";
+  const referencePhotos = $("pbe-reference-photos-content");
+  if (referencePhotos) referencePhotos.hidden = project?.source_system === "shopmonkey";
 
   const reviewEstimate = $("pbe-review-estimate-top");
   if (reviewEstimate) {
@@ -581,6 +601,11 @@ async function _ptHideBuildEditor() {
   const tab     = _PT.pbeReturnTab === "edit" ? "edit" : "overview";
   _PT.pbeReturnProject = null;
 
+  if (project?.source_system === "shopmonkey" && typeof window.SMProjects_returnFromBuild === "function") {
+    await window.SMProjects_returnFromBuild();
+    return;
+  }
+
   if (project) {
     await _ptLoadAll();
     const updated = _PT.projects.find(p => p.project_id === project.project_id) || project;
@@ -627,6 +652,39 @@ function _ptBindBuildEditor() {
   $("pbe-save-return").addEventListener("click", () =>
     _pbeReturnToProject($("pbe-save-return"))
   );
+
+  const shopmonkeyGenerate = $("pbe-shopmonkey-generate");
+  shopmonkeyGenerate?.addEventListener("click", async () => {
+    const orderId = _PT.pbeProject?.shopmonkey_order_id;
+    if (!orderId) return;
+    shopmonkeyGenerate.disabled = true;
+    const original = shopmonkeyGenerate.textContent;
+    shopmonkeyGenerate.textContent = "Generating…";
+    try {
+      if (!await _pbeSaveNotes(true)) return;
+      if (!_PT.pbeReadOnly && typeof pvApplyChanges === "function") {
+        const saved = await pvApplyChanges();
+        if (saved === false) return;
+      }
+      const generated = await api(
+        `/api/shopmonkey/projects/${encodeURIComponent(orderId)}/generate`,
+        {},
+      );
+      if (!generated?.ok) throw new Error(generated?.error || "Build sheet generation failed");
+      const opened = await api("/open", {
+        path: generated.output_path,
+        agency: _PT.pbeProject?.customer?.agency || "",
+        year: _PT.pbeProject?.customer?.build_year || "",
+      });
+      if (!opened?.ok) throw new Error(opened?.error || "Build sheet was generated but could not be opened");
+      toast("Build sheet generated and linked to this Shopmonkey order in Vehicle Builder", "success");
+    } catch (error) {
+      toast(error.message || "Could not generate build sheet", "error");
+    } finally {
+      shopmonkeyGenerate.disabled = false;
+      shopmonkeyGenerate.textContent = original;
+    }
+  });
 
   const createPresetBtn = $("pbe-create-preset-btn");
   if (createPresetBtn) {
