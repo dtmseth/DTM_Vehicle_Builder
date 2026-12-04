@@ -854,12 +854,13 @@ Load Preset next to Save as New Preset in both action areas.
 ## Yard Tags
 
 The capability-gated **Yard Tags** workspace provides a Shopmonkey-backed arrival dashboard and
-vehicle-owned temporary tags with an explicit Shopmonkey inspection status. It surfaces only
+vehicle-owned temporary tags with an explicit Shopmonkey order-tag status. It surfaces only
 full-VIN Shopmonkey vehicle records; connected order context is attached to each vehicle, while
 vehicleless orders and no-VIN vehicle placeholders are excluded. It separates vehicles carrying
 the exact `Vehicle at DTM` tag that have not been tagged from all vehicles whose
-exact order has the `Vehicle — Intake` inspection item named exactly
-`Temporary Tag Printed and mounted to front` set to Green. Two status tabs retain
+exact order carries the saved Order tag `Yard Tag Installed`. Marking a vehicle tagged or
+untagged in the app assigns or removes that same Shopmonkey order tag and verifies the readback;
+Shopmonkey tag changes are reflected on the next refresh. Two status tabs retain
 the count and icon for each state while switching the vehicle list in place.
 Canonical vehicle-owned tag records synchronize through SharePoint under `Yard Tags/Record Data`
 and are cached in each app workspace. Print-composition batches and generated PDFs remain local;

@@ -328,7 +328,7 @@ def test_legacy_cavalier_and_hubbard_tags_migrate_as_confirmed_vehicle_records(t
         cavalier["tag_record_id"], paths,
     )
     assert synced["shopmonkey_tag_status_sync_pending"] is False
-    assert synced["physical_tag_confirmation_source"] == "shopmonkey_inspection"
+    assert synced["physical_tag_confirmation_source"] == "shopmonkey_order_tag"
 
 
 def test_current_cavalier_print_is_not_reclassified_as_legacy_confirmation(tmp_path):
@@ -432,7 +432,7 @@ def test_vehicle_owned_tag_auto_attaches_when_shopmonkey_order_appears(tmp_path)
     assert saved["item"]["source_id"] == "order-later"
     assert saved["item"]["quote_number"] == "RO-4401"
     assert saved["shopmonkey_tag_status_sync_pending"] is False
-    assert refreshed["yard_tag_status_source"] == "shopmonkey_inspection"
+    assert refreshed["yard_tag_status_source"] == "shopmonkey_order_tag"
     auto_sync.assert_called_once_with(["order-later"])
 
 
@@ -530,13 +530,13 @@ def test_shopmonkey_passed_temporary_tag_inspection_marks_order_tagged():
     ) == {"order-tagged": "2027-03-05T14:00:00Z"}
 
 
-def test_shopmonkey_inspection_tagged_status_reaches_yard_tag_candidates(tmp_path):
+def test_shopmonkey_order_tagged_status_reaches_yard_tag_candidates(tmp_path):
     class FakeClient:
         def list_orders(self):
             return [{
                 "id": "order-tagged", "customerId": "customer-1", "vehicleId": "vehicle-1",
                 "workflowStatusId": "workflow-1", "number": "1042", "status": "RepairOrder",
-                "createdDate": "2027-03-04T12:00:00Z", "labels": {},
+                "createdDate": "2027-03-04T12:00:00Z", "labels": {"yard-tag": True},
             }, {
                 "id": "order-without-usable-vehicle", "customerId": "customer-1",
                 "vehicleId": "vehicle-no-vin", "workflowStatusId": "workflow-1",
@@ -561,23 +561,13 @@ def test_shopmonkey_inspection_tagged_status_reaches_yard_tag_candidates(tmp_pat
             }]
 
         def list_labels(self):
-            return []
+            return [{
+                "id": "yard-tag", "name": "Yard Tag Installed",
+                "entity": "Order", "saved": True,
+            }]
 
         def list_workflow_statuses(self):
             return [{"id": "workflow-1", "name": "Build", "position": 1}]
-
-        def list_inspections(self):
-            return [{
-                "id": "inspection-tagged",
-                "name": "Vehicle — Intake",
-                "orderId": "order-tagged",
-                "items": [{
-                    "id": "item-tagged",
-                    "name": "Temporary Tag Printed and mounted to front",
-                    "status": "Green",
-                    "updatedDate": "2027-03-05T14:00:00Z",
-                }],
-            }]
 
     with patch(
         "dtm_buildsheet.app.services.shopmonkey_project_service.shopmonkey_service._client",
@@ -588,9 +578,10 @@ def test_shopmonkey_inspection_tagged_status_reaches_yard_tag_candidates(tmp_pat
     tagged = next(record for record in records if record.get("source_ids"))
     orderless = next(record for record in records if not record.get("source_ids"))
     assert tagged["yard_tag_printed"] is True
-    assert tagged["yard_tag_inspection_passed"] is True
-    assert tagged["yard_tag_status_source"] == "shopmonkey_inspection"
-    assert tagged["yard_tag_printed_at"] == "2027-03-05T14:00:00Z"
+    assert tagged["yard_tag_order_tagged"] is True
+    assert tagged["yard_tag_inspection_passed"] is False
+    assert tagged["yard_tag_status_source"] == "shopmonkey_order_tag"
+    assert tagged["yard_tag_printed_at"] == ""
     assert tagged["archived"] is False
     assert orderless["vehicle_id"] == "vehicle-no-order"
     assert orderless["agency"] == "Pine County Sheriff"
@@ -607,49 +598,24 @@ def test_shopmonkey_inspection_tagged_status_reaches_yard_tag_candidates(tmp_pat
     assert temporary_tag_service.validate_batch(vehicle_only)["complete"] is True
 
 
-def test_marking_tagged_creates_missing_intake_inspection_and_verifies_green():
+def test_marking_tagged_assigns_order_tag_and_verifies_readback():
     class FakeClient:
         def __init__(self):
-            self.created = []
-            self.updated = []
+            self.labels = {}
+            self.assigned = []
 
-        def list_inspections(self):
-            return []
-
-        def list_inspection_templates(self):
+        def list_labels(self):
             return [{
-                "id": "template-intake",
-                "name": "Vehicle — Intake",
-                "items": [{
-                    "id": "template-item",
-                    "name": "Temporary Tag Printed and mounted to front",
-                }],
+                "id": "yard-tag", "name": "Yard Tag Installed",
+                "entity": "Order", "saved": True,
             }]
 
-        def create_inspection_from_template(self, order_id, template_id):
-            self.created.append((order_id, template_id))
-            return {
-                "id": "inspection-created",
-                "name": "Vehicle — Intake",
-                "orderId": order_id,
-                "items": [{
-                    "id": "item-created",
-                    "name": "Temporary Tag Printed and mounted to front",
-                    "status": "",
-                }],
-            }
+        def find_order(self, order_id):
+            return {"id": order_id, "labels": dict(self.labels)}
 
-        def update_inspection_item_status(self, inspection_id, item_id, *, status):
-            self.updated.append((inspection_id, item_id, status))
-            return {"id": item_id, "status": status}
-
-        def find_inspection_item(self, item_id):
-            return {
-                "id": item_id,
-                "inspectionId": "inspection-created",
-                "name": "Temporary Tag Printed and mounted to front",
-                "status": "Green",
-            }
+        def assign_order_label(self, label_id, order_id):
+            self.assigned.append((label_id, order_id))
+            self.labels[label_id] = True
 
     client = FakeClient()
     with patch(
@@ -658,39 +624,28 @@ def test_marking_tagged_creates_missing_intake_inspection_and_verifies_green():
     ):
         result = shopmonkey_project_service.mark_orders_yard_tagged(["order-1"])
     assert result["ok"] is True
-    assert result["created_inspection_count"] == 1
-    assert client.created == [("order-1", "template-intake")]
-    assert client.updated == [("inspection-created", "item-created", "Green")]
+    assert result["updated_order_ids"] == ["order-1"]
+    assert client.assigned == [("yard-tag", "order-1")]
 
 
-def test_marking_untagged_sets_green_inspection_to_yellow():
+def test_marking_untagged_removes_order_tag_and_verifies_readback():
     class FakeClient:
         def __init__(self):
-            self.updated = []
+            self.labels = {"yard-tag": True}
+            self.removed = []
 
-        def list_inspections(self):
+        def list_labels(self):
             return [{
-                "id": "inspection-1",
-                "name": "Vehicle — Intake",
-                "orderId": "order-1",
-                "items": [{
-                    "id": "item-1",
-                    "name": "Temporary Tag Printed and mounted to front",
-                    "status": "Green",
-                }],
+                "id": "yard-tag", "name": "Yard Tag Installed",
+                "entity": "Order", "saved": True,
             }]
 
-        def update_inspection_item_status(self, inspection_id, item_id, *, status):
-            self.updated.append((inspection_id, item_id, status))
-            return {"id": item_id, "status": status}
+        def find_order(self, order_id):
+            return {"id": order_id, "labels": dict(self.labels)}
 
-        def find_inspection_item(self, item_id):
-            return {
-                "id": item_id,
-                "inspectionId": "inspection-1",
-                "name": "Temporary Tag Printed and mounted to front",
-                "status": "Yellow",
-            }
+        def remove_order_label(self, label_id, order_id):
+            self.removed.append((label_id, order_id))
+            self.labels.pop(label_id, None)
 
     client = FakeClient()
     with patch(
@@ -701,7 +656,7 @@ def test_marking_untagged_sets_green_inspection_to_yellow():
 
     assert result["ok"] is True
     assert result["updated_order_ids"] == ["order-1"]
-    assert client.updated == [("inspection-1", "item-1", "Yellow")]
+    assert client.removed == [("yard-tag", "order-1")]
 
 
 def test_mark_vehicle_untagged_keeps_saved_print_history(tmp_path):
@@ -867,7 +822,7 @@ def test_temporary_tags_have_a_dedicated_forms_workspace_and_operational_access(
     assert 'id="yard-tag-confirm-save"' in html
     assert 'id="yard-tag-confirm-warning"' in html
     assert "Confirm the physical tag—not the print job." in html
-    assert "If that inspection does not exist" in html
+    assert "Yard Tag Installed” order tag in Shopmonkey" in html
     assert 'data-yard-tags-tab="needed"' in html
     assert 'data-yard-tags-tab="tagged"' in html
     assert 'id="yard-tags-needed-view"' in html
@@ -900,12 +855,13 @@ def test_temporary_tags_have_a_dedicated_forms_workspace_and_operational_access(
     assert 'data-yard-tag-action="menu"' in tags
     assert 'data-yard-tag-action="unmark"' in tags
     assert "Mark as untagged" in tags
+    assert "This removes the “Yard Tag Installed” order tag in Shopmonkey" in tags
     assert "Never printed" in tags
     tagged_predicate = tags[
         tags.index("function _yardTagIsTagged"):
         tags.index("function _yardTagPrintedLabel")
     ]
-    assert "yard_tag_inspection_passed" in tagged_predicate
+    assert "yard_tag_order_tagged" in tagged_predicate
     assert "yard_tag_printed" not in tagged_predicate
     assert '_temporaryTagBatchKind = "free"' in tags
     assert '_temporaryTagsShowWorkspace("customer")' in tags

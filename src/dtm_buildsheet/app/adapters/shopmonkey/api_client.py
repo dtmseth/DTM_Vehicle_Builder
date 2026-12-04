@@ -188,6 +188,42 @@ class ShopmonkeyApiClient:
     def list_labels(self) -> list[dict]:
         return self._list_records("/label", operation="label_list")
 
+    def find_order(self, order_id: str) -> dict:
+        safe_order_id = quote(str(order_id or "").strip(), safe="")
+        if not safe_order_id:
+            raise ValueError("order_id is required")
+        payload = self._request(
+            "GET", f"/order/{safe_order_id}", operation="order_readback",
+        )
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            raise ShopmonkeyApiError("unparseable_response")
+        return data
+
+    def assign_order_label(self, label_id: str, order_id: str) -> None:
+        safe_label_id = quote(str(label_id or "").strip(), safe="")
+        safe_order_id = str(order_id or "").strip()
+        if not safe_label_id or not safe_order_id:
+            raise ValueError("label_id and order_id are required")
+        self._request(
+            "PUT",
+            f"/label/{safe_label_id}/assign",
+            operation="order_label_assign",
+            body={"entity": "Order", "entityId": safe_order_id},
+        )
+
+    def remove_order_label(self, label_id: str, order_id: str) -> None:
+        safe_label_id = quote(str(label_id or "").strip(), safe="")
+        safe_order_id = str(order_id or "").strip()
+        if not safe_label_id or not safe_order_id:
+            raise ValueError("label_id and order_id are required")
+        self._request(
+            "DELETE",
+            f"/label/{safe_label_id}/assign",
+            operation="order_label_remove",
+            body={"entity": "Order", "entityId": safe_order_id},
+        )
+
     def list_orders(self) -> list[dict]:
         """Return all non-deleted orders, including archived orders."""
         return self._list_records(

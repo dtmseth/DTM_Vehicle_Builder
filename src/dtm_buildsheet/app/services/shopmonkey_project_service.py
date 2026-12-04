@@ -31,6 +31,7 @@ _LINKS_VERSION = 1
 _LINKS_FILENAME = "shopmonkey_order_links.json"
 _AT_DTM_TAGS = frozenset({"at dtm", "vehicle at dtm"})
 _DELIVERED_WORKFLOW = "delivered"
+_YARD_TAG_INSTALLED = "yard tag installed"
 _INTAKE_INSPECTION_NAME = "vehicle — intake"
 _TAGGED_INSPECTION_ITEM = "temporary tag printed and mounted to front"
 
@@ -43,6 +44,10 @@ def _clean(value: Any, limit: int = 500) -> str:
 
 def _is_at_dtm_tag(value: Any) -> bool:
     return str(value or "").strip().casefold() in _AT_DTM_TAGS
+
+
+def _is_yard_tag_installed(value: Any) -> bool:
+    return str(value or "").strip().casefold() == _YARD_TAG_INSTALLED
 
 
 def _now() -> str:
@@ -280,8 +285,29 @@ def _resolve_intake_template(client: Any) -> dict[str, Any]:
     return matches[0]
 
 
-def mark_orders_yard_tagged(order_ids: list[str]) -> dict[str, Any]:
-    """Explicitly pass the tag item, creating Vehicle — Intake when it is absent."""
+def _resolve_yard_tag_label(client: Any) -> dict[str, Any]:
+    matches = [
+        label for label in client.list_labels()
+        if _is_yard_tag_installed(label.get("name"))
+        and _clean(label.get("entity"), 40).casefold() == "order"
+        and bool(label.get("saved"))
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            'Shopmonkey must have exactly one saved Order tag named "Yard Tag Installed".'
+        )
+    return matches[0]
+
+
+def _order_has_label(raw_order: dict[str, Any], label_id: str) -> bool:
+    found: set[str] = set()
+    _label_ids(raw_order.get("labels"), {label_id}, found)
+    return label_id in found
+
+
+def _set_orders_yard_tag_installed(
+    order_ids: list[str], *, installed: bool,
+) -> dict[str, Any]:
     clean_order_ids = list(dict.fromkeys(
         _clean(value, 128) for value in order_ids if _PROVIDER_ID.fullmatch(_clean(value, 128))
     ))[:20]
@@ -291,129 +317,31 @@ def mark_orders_yard_tagged(order_ids: list[str]) -> dict[str, Any]:
     if client is None:
         return {"ok": False, "error": "not_configured", "detail": "Connect Shopmonkey first."}
     try:
-        inspections = client.list_inspections()
-        item_by_order = _temporary_tag_inspection_items(inspections)
-        intake_by_order = {
-            _clean(inspection.get("orderId"), 128): inspection
-            for inspection in inspections
-            if _inspection_name(inspection.get("name")) == _INTAKE_INSPECTION_NAME
-        }
-        existing_orders = [order_id for order_id in clean_order_ids if order_id in item_by_order]
-        missing_orders = [order_id for order_id in clean_order_ids if order_id not in item_by_order]
-        template = _resolve_intake_template(client) if missing_orders else None
-        updated = []
-        failed: list[dict[str, str]] = []
-        created_count = 0
-
-        for order_id in existing_orders:
-            item = item_by_order[order_id]
-            try:
-                if item["status"].casefold() != "green":
-                    client.update_inspection_item_status(
-                        item["inspection_id"], item["item_id"], status="Green",
-                    )
-                readback = client.find_inspection_item(item["item_id"])
-                if (
-                    _inspection_name(readback.get("name")) != _TAGGED_INSPECTION_ITEM
-                    or _clean(readback.get("inspectionId"), 128) != item["inspection_id"]
-                    or _clean(readback.get("status"), 40).casefold() != "green"
-                ):
-                    raise ValueError("Shopmonkey did not confirm the temporary-tag inspection update.")
-                updated.append(order_id)
-            except shopmonkey_service.ShopmonkeyApiError as exc:
-                failed.append({"order_id": order_id, "error": shopmonkey_service._safe_error(exc)["error"]})
-            except ValueError:
-                failed.append({"order_id": order_id, "error": "inspection_update_failed"})
-
-        for order_id in missing_orders:
-            try:
-                if order_id in intake_by_order:
-                    raise ValueError(
-                        "The Shopmonkey Vehicle — Intake inspection is missing its temporary-tag item."
-                    )
-                created = client.create_inspection_from_template(
-                    order_id, str(template.get("id") or ""),
-                )
-                created_items = _temporary_tag_inspection_items([created])
-                if order_id not in created_items:
-                    raise ValueError(
-                        "Shopmonkey created the intake inspection without its temporary-tag item."
-                    )
-                item = created_items[order_id]
-                created_count += 1
-                client.update_inspection_item_status(
-                    item["inspection_id"], item["item_id"], status="Green",
-                )
-                readback = client.find_inspection_item(item["item_id"])
-                if (
-                    _inspection_name(readback.get("name")) != _TAGGED_INSPECTION_ITEM
-                    or _clean(readback.get("inspectionId"), 128) != item["inspection_id"]
-                    or _clean(readback.get("status"), 40).casefold() != "green"
-                ):
-                    raise ValueError("Shopmonkey did not confirm the temporary-tag inspection update.")
-                updated.append(order_id)
-            except shopmonkey_service.ShopmonkeyApiError as exc:
-                failed.append({"order_id": order_id, "error": shopmonkey_service._safe_error(exc)["error"]})
-            except ValueError:
-                failed.append({"order_id": order_id, "error": "inspection_update_failed"})
-        return {
-            "ok": not failed,
-            "partial": bool(updated and failed),
-            "updated_order_ids": updated,
-            "failed_orders": failed,
-            "created_inspection_count": created_count,
-            "message": (
-                f"Marked {len(updated)} vehicle order(s) as tagged in Shopmonkey."
-                if not failed
-                else f"Synced {len(updated)} order(s); {len(failed)} remain pending."
-            ),
-            **({
-                "error": "inspection_update_failed",
-                "detail": "Some Shopmonkey inspection updates remain pending and will retry automatically.",
-            } if failed else {}),
-        }
-    except shopmonkey_service.ShopmonkeyApiError as exc:
-        return shopmonkey_service._safe_error(exc)
-    except ValueError as exc:
-        return {"ok": False, "error": "inspection_update_failed", "detail": str(exc)}
-
-
-def mark_orders_yard_untagged(order_ids: list[str]) -> dict[str, Any]:
-    """Clear the mounted-tag result without erasing print history."""
-    clean_order_ids = list(dict.fromkeys(
-        _clean(value, 128) for value in order_ids if _PROVIDER_ID.fullmatch(_clean(value, 128))
-    ))[:20]
-    if not clean_order_ids:
-        return {"ok": False, "error": "missing_order", "detail": "No Shopmonkey order was selected."}
-    client = shopmonkey_service._client()
-    if client is None:
-        return {"ok": False, "error": "not_configured", "detail": "Connect Shopmonkey first."}
-    try:
-        item_by_order = _temporary_tag_inspection_items(client.list_inspections())
+        label = _resolve_yard_tag_label(client)
+        label_id = _clean(label.get("id"), 128)
+        if not label_id:
+            raise ValueError('The saved "Yard Tag Installed" tag has no Shopmonkey ID.')
         updated: list[str] = []
         unchanged: list[str] = []
         failed: list[dict[str, str]] = []
         for order_id in clean_order_ids:
-            item = item_by_order.get(order_id)
-            if not item or item["status"].casefold() != "green":
-                unchanged.append(order_id)
-                continue
             try:
-                client.update_inspection_item_status(
-                    item["inspection_id"], item["item_id"], status="Yellow",
-                )
-                readback = client.find_inspection_item(item["item_id"])
-                if (
-                    _inspection_name(readback.get("name")) != _TAGGED_INSPECTION_ITEM
-                    or _clean(readback.get("inspectionId"), 128) != item["inspection_id"]
-                    or _clean(readback.get("status"), 40).casefold() != "yellow"
-                ):
-                    raise ValueError("Shopmonkey did not confirm the temporary-tag inspection update.")
+                before = client.find_order(order_id)
+                if _order_has_label(before, label_id) == installed:
+                    unchanged.append(order_id)
+                    continue
+                if installed:
+                    client.assign_order_label(label_id, order_id)
+                else:
+                    client.remove_order_label(label_id, order_id)
+                readback = client.find_order(order_id)
+                if _order_has_label(readback, label_id) != installed:
+                    raise ValueError("Shopmonkey did not confirm the order-tag update.")
                 updated.append(order_id)
             except shopmonkey_service.ShopmonkeyApiError as exc:
                 failed.append({"order_id": order_id, "error": shopmonkey_service._safe_error(exc)["error"]})
             except ValueError:
-                failed.append({"order_id": order_id, "error": "inspection_update_failed"})
+                failed.append({"order_id": order_id, "error": "order_tag_update_failed"})
         return {
             "ok": not failed,
             "partial": bool((updated or unchanged) and failed),
@@ -421,17 +349,30 @@ def mark_orders_yard_untagged(order_ids: list[str]) -> dict[str, Any]:
             "unchanged_order_ids": unchanged,
             "failed_orders": failed,
             "message": (
-                f"Marked {len(clean_order_ids)} vehicle order(s) as untagged in Shopmonkey."
+                f"Marked {len(clean_order_ids)} vehicle order(s) as "
+                f"{'tagged' if installed else 'untagged'} in Shopmonkey."
                 if not failed
                 else f"Updated {len(updated)} order(s); {len(failed)} remain pending."
             ),
             **({
-                "error": "inspection_update_failed",
-                "detail": "Some Shopmonkey inspection updates could not be cleared.",
+                "error": "order_tag_update_failed",
+                "detail": "Some Shopmonkey order-tag updates remain pending and will retry automatically.",
             } if failed else {}),
         }
     except shopmonkey_service.ShopmonkeyApiError as exc:
         return shopmonkey_service._safe_error(exc)
+    except ValueError as exc:
+        return {"ok": False, "error": "order_tag_update_failed", "detail": str(exc)}
+
+
+def mark_orders_yard_tagged(order_ids: list[str]) -> dict[str, Any]:
+    """Assign the exact saved Yard Tag Installed order tag and verify it."""
+    return _set_orders_yard_tag_installed(order_ids, installed=True)
+
+
+def mark_orders_yard_untagged(order_ids: list[str]) -> dict[str, Any]:
+    """Remove the Yard Tag Installed order tag without erasing print history."""
+    return _set_orders_yard_tag_installed(order_ids, installed=False)
 
 
 
@@ -491,20 +432,6 @@ def _fetch_catalog(paths: AppPaths) -> dict[str, Any]:
                         listed_by_vehicle.get(related_vehicle_id, 0) + 1
                     )
     raw_orders = list(unique_orders.values())
-
-    raw_inspections = []
-    list_inspections = getattr(client, "list_inspections", None)
-    if callable(list_inspections):
-        try:
-            raw_inspections = list_inspections()
-        except shopmonkey_service.ShopmonkeyApiError as exc:
-            logger.warning(
-                "Shopmonkey inspection status unavailable: code=%s request_id=%s",
-                exc.code,
-                exc.request_id,
-            )
-
-    inspection_items = _temporary_tag_inspection_items(raw_inspections)
 
     labels = {
         _clean(row.get("id"), 128): row
@@ -604,24 +531,18 @@ def _fetch_catalog(paths: AppPaths) -> dict[str, Any]:
         order["delivered"] = (
             str(order.get("workflow") or "").strip().casefold() == _DELIVERED_WORKFLOW
         )
-        inspection_item = inspection_items.get(order["id"])
-        inspection_passed = bool(
-            inspection_item and inspection_item["status"].casefold() == "green"
+        order_tagged = any(
+            _is_yard_tag_installed(tag["name"]) for tag in order["tags"]
         )
-        order["yard_tag_inspection_available"] = isinstance(inspection_item, dict)
-        order["yard_tag_inspection_id"] = (
-            inspection_item["inspection_id"] if inspection_item else ""
-        )
-        order["yard_tag_inspection_item_id"] = (
-            inspection_item["item_id"] if inspection_item else ""
-        )
-        order["yard_tag_inspection_passed"] = inspection_passed
-        order["yard_tag_tagged"] = inspection_passed
-        order["yard_tag_printed"] = inspection_passed  # compatibility alias
-        order["yard_tag_printed_at"] = (
-            inspection_item["updated_at"] if inspection_passed and inspection_item else ""
-        )
-        order["yard_tag_status_source"] = "shopmonkey_inspection" if inspection_passed else ""
+        order["yard_tag_order_tagged"] = order_tagged
+        order["yard_tag_inspection_available"] = False
+        order["yard_tag_inspection_id"] = ""
+        order["yard_tag_inspection_item_id"] = ""
+        order["yard_tag_inspection_passed"] = False
+        order["yard_tag_tagged"] = order_tagged
+        order["yard_tag_printed"] = order_tagged  # compatibility alias
+        order["yard_tag_printed_at"] = ""
+        order["yard_tag_status_source"] = "shopmonkey_order_tag" if order_tagged else ""
     orders.sort(key=lambda order: order["updated_at"] or order["created_at"], reverse=True)
     return {
         "ok": True,
@@ -976,6 +897,7 @@ def shopmonkey_order_candidates(paths: AppPaths) -> dict[str, Any]:
             "delivered_at": order["workflow_updated_at"] if order["delivered"] else "",
             "yard_tag_printed": order["yard_tag_printed"],
             "yard_tag_tagged": order["yard_tag_tagged"],
+            "yard_tag_order_tagged": order["yard_tag_order_tagged"],
             "yard_tag_printed_at": order["yard_tag_printed_at"],
             "yard_tag_inspection_available": order["yard_tag_inspection_available"],
             "yard_tag_inspection_id": order["yard_tag_inspection_id"],
@@ -1016,6 +938,7 @@ def shopmonkey_order_candidates(paths: AppPaths) -> dict[str, Any]:
             "delivered_at": "",
             "yard_tag_printed": False,
             "yard_tag_tagged": False,
+            "yard_tag_order_tagged": False,
             "yard_tag_printed_at": "",
             "yard_tag_inspection_available": False,
             "yard_tag_inspection_id": "",

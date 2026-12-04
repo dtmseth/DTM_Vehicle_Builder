@@ -202,7 +202,7 @@ def mark_vehicle_tagged(
         now = _now()
         record.update({
             "physical_tag_confirmed": True,
-            "physical_tag_confirmation_source": "shopmonkey_inspection",
+            "physical_tag_confirmation_source": "shopmonkey_order_tag",
             "shopmonkey_tag_status_sync_pending": False,
             "shopmonkey_tag_status_synced_at": now,
             "updated_at": now,
@@ -264,7 +264,7 @@ def _auto_sync_pending_tag_records(
             and saved.get("physical_tag_confirmed")
             and saved.get("shopmonkey_tag_status_sync_pending")
             and order_ids
-            and not record.get("yard_tag_inspection_passed")
+            and not record.get("yard_tag_order_tagged")
         ):
             continue
         attempted_at = str(saved.get("shopmonkey_tag_status_sync_attempted_at") or "")
@@ -287,7 +287,11 @@ def _auto_sync_pending_tag_records(
         result = shopmonkey_project_service.mark_orders_yard_tagged(
             all_order_ids[index:index + 20]
         )
-        updated_order_ids.update(str(value) for value in result.get("updated_order_ids") or [])
+        updated_order_ids.update(
+            str(value)
+            for key in ("updated_order_ids", "unchanged_order_ids")
+            for value in result.get(key) or []
+        )
         if result.get("error"):
             errors.append(str(result["error"]))
 
@@ -302,13 +306,13 @@ def _auto_sync_pending_tag_records(
         })
         if synchronized:
             saved.update({
-                "physical_tag_confirmation_source": "shopmonkey_inspection",
+                "physical_tag_confirmation_source": "shopmonkey_order_tag",
                 "shopmonkey_tag_status_synced_at": attempted_at,
             })
             record.update({
-                "yard_tag_inspection_passed": True,
+                "yard_tag_order_tagged": True,
                 "yard_tag_tagged": True,
-                "yard_tag_status_source": "shopmonkey_inspection",
+                "yard_tag_status_source": "shopmonkey_order_tag",
                 "yard_tag_shopmonkey_sync_pending": False,
             })
         else:
@@ -1299,6 +1303,10 @@ def list_vehicle_candidates(paths: AppPaths) -> dict[str, Any]:
             existing.get("yard_tag_inspection_passed")
             or candidate.get("yard_tag_inspection_passed")
         )
+        existing["yard_tag_order_tagged"] = bool(
+            existing.get("yard_tag_order_tagged")
+            or candidate.get("yard_tag_order_tagged")
+        )
         existing["yard_tag_inspection_available"] = bool(
             existing.get("yard_tag_inspection_available")
             or candidate.get("yard_tag_inspection_available")
@@ -1313,10 +1321,10 @@ def list_vehicle_candidates(paths: AppPaths) -> dict[str, Any]:
     saved_records = _load_vehicle_tag_records(paths)
     matched_saved_record_ids: set[str] = set()
     for record in records:
-        inspection_passed = bool(record.get("yard_tag_inspection_passed"))
-        record["yard_tag_tagged"] = inspection_passed
-        record["yard_tag_printed"] = inspection_passed  # compatibility alias
-        record["yard_tag_status_source"] = "shopmonkey_inspection" if inspection_passed else ""
+        order_tagged = bool(record.get("yard_tag_order_tagged"))
+        record["yard_tag_tagged"] = order_tagged
+        record["yard_tag_printed"] = order_tagged  # compatibility alias
+        record["yard_tag_status_source"] = "shopmonkey_order_tag" if order_tagged else ""
         saved = next((
             value for value in saved_records
             if _vehicle_tag_matches_item(value, record)
@@ -1354,14 +1362,14 @@ def list_vehicle_candidates(paths: AppPaths) -> dict[str, Any]:
                 "order_ids": list(record.get("source_ids") or saved.get("order_ids") or []),
                 "item": _normalize_item(saved_item),
             })
-            if inspection_passed and (
+            if order_tagged and (
                 not saved.get("physical_tag_confirmed")
-                or saved.get("physical_tag_confirmation_source") != "shopmonkey_inspection"
+                or saved.get("physical_tag_confirmation_source") != "shopmonkey_order_tag"
                 or saved.get("shopmonkey_tag_status_sync_pending")
             ):
                 saved.update({
                     "physical_tag_confirmed": True,
-                    "physical_tag_confirmation_source": "shopmonkey_inspection",
+                    "physical_tag_confirmation_source": "shopmonkey_order_tag",
                     "shopmonkey_tag_status_sync_pending": False,
                     "shopmonkey_tag_status_synced_at": _now(),
                 })
@@ -1399,7 +1407,7 @@ def list_vehicle_candidates(paths: AppPaths) -> dict[str, Any]:
         if record.get("yard_tag_physical_confirmed"):
             record["yard_tag_tagged"] = True
             record["yard_tag_status_source"] = (
-                "shopmonkey_inspection" if inspection_passed else "app_confirmation"
+                "shopmonkey_order_tag" if order_tagged else "app_confirmation"
             )
 
     _auto_sync_pending_tag_records(records, saved_records, paths)
@@ -1431,6 +1439,7 @@ def list_vehicle_candidates(paths: AppPaths) -> dict[str, Any]:
             "vehicle_at_dtm": False,
             "yard_tag_inspection_available": False,
             "yard_tag_inspection_passed": False,
+            "yard_tag_order_tagged": False,
             "yard_tag_tagged": bool(saved.get("physical_tag_confirmed")),
             "yard_tag_printed": bool(saved.get("physical_tag_confirmed")),
             "yard_tag_status_source": (

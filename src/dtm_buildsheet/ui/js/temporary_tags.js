@@ -200,7 +200,7 @@ function _yardTagIsTagged(record) {
   return Boolean(
     record.yard_tag_tagged
     || record.yard_tag_physical_confirmed
-    || record.yard_tag_inspection_passed,
+    || record.yard_tag_order_tagged,
   );
 }
 
@@ -371,8 +371,8 @@ function _yardTagOpenConfirmation(result) {
       ? `${count === 1 ? "The yard tag was" : "The yard tags were"} sent to ${confirmation.printer_name || "the default printer"}. Only continue after confirming ${count === 1 ? "the tag is" : "the tags are"} physically mounted.`
       : `Only continue after confirming ${count === 1 ? "this vehicle has" : "these vehicles have"} a temporary tag physically mounted.`;
   $("yard-tag-confirm-warning").innerHTML = untagging
-    ? "<strong>Correct a tagged-status mistake.</strong> This changes the Shopmonkey intake inspection from Green to Yellow. It does not erase the saved tag or its print history."
-    : "<strong>Confirm the physical tag—not the print job.</strong> Continuing will set “Temporary Tag Printed and mounted to front” to Green in the Shopmonkey Vehicle — Intake inspection. If that inspection does not exist, the app will add it from the Shopmonkey template first.";
+    ? "<strong>Correct a tagged-status mistake.</strong> This removes the “Yard Tag Installed” order tag in Shopmonkey. It does not erase the saved tag or its print history."
+    : "<strong>Confirm the physical tag—not the print job.</strong> Continuing will add the “Yard Tag Installed” order tag in Shopmonkey.";
   $("yard-tag-confirm-list").innerHTML = vehicles.map(vehicle => {
     const title = vehicle.vehicle_summary || vehicle.agency || "Vehicle";
     const detail = [
