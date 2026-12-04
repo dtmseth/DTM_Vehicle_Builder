@@ -71,7 +71,10 @@ jobs:
     needs: version
     # Keep the release build image stable. Certificate policy failures must
     # be fixed in the signing identity, not by changing runner versions.
-    runs-on: macos-15
+    # GitHub moved the plain macos-15 label to its ARM64 image. Keep this
+    # internal release on the established x64 image through its explicit
+    # supported label so private-repository jobs receive a standard runner.
+    runs-on: macos-15-intel
     permissions:
       contents: write
     steps:
