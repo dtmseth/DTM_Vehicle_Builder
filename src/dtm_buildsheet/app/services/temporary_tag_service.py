@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -21,6 +22,8 @@ from typing import Any
 import fitz
 
 from ...paths import AppPaths
+from ..adapters import wiring
+from ..adapters.cloud.graph_drive_gateway import GraphDriveGateway
 from . import (
     shopmonkey_project_service,
     shopmonkey_snapshot_service,
@@ -33,6 +36,9 @@ logger = logging.getLogger(__name__)
 
 LOCAL_RECORD_FOLDER = "temporary_vehicle_tags"
 VEHICLE_TAG_FOLDER = "temporary_vehicle_tags_by_vehicle"
+VEHICLE_TAG_SYNC_FILENAME = "temporary_vehicle_tags_sync.json"
+SHAREPOINT_ROOT = "Yard Tags"
+SHAREPOINT_DATA_FOLDER = f"{SHAREPOINT_ROOT}/Record Data"
 OUTPUT_FOLDER = "Forms/Temporary Vehicle Tags"
 TEMPLATE_RELATIVE_PATH = Path("forms/lot_vehicle_tag_letter_sheet_trim.pdf")
 ICE_AGENCY = "US Immigration & Customs Enforcement (ICE)"
@@ -58,6 +64,8 @@ SHEET_HOLE_GUIDE_RECTS: tuple[tuple[float, float, float, float], ...] = (
 )
 
 _save_lock = threading.RLock()
+_cloud_sync_lock = threading.RLock()
+_publish_lock = threading.RLock()
 
 
 def _now() -> str:
@@ -200,6 +208,7 @@ def mark_vehicle_tagged(
             "updated_at": now,
         })
         _write_vehicle_tag_record(paths, record)
+        _queue_vehicle_tag_publish(record)
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
         logger.warning("Shopmonkey tag status synced but local vehicle tag could not update: %s", exc)
     return result
@@ -226,6 +235,7 @@ def mark_vehicle_untagged(
             "updated_at": now,
         })
         _write_vehicle_tag_record(paths, record)
+        _queue_vehicle_tag_publish(record)
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
         logger.warning("Shopmonkey tag status cleared but local vehicle tag could not update: %s", exc)
     return result
@@ -304,6 +314,7 @@ def _auto_sync_pending_tag_records(
         else:
             record["yard_tag_shopmonkey_sync_pending"] = True
         _write_vehicle_tag_record(paths, saved)
+        _queue_vehicle_tag_publish(saved)
 
 
 def _pdf_filename(batch: dict[str, Any]) -> str:
@@ -457,6 +468,183 @@ def _write_vehicle_tag_record(paths: AppPaths, record: dict[str, Any]) -> None:
     temporary.replace(target)
 
 
+def _cloud_gateway() -> GraphDriveGateway | None:
+    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("DTM_ALLOW_CLOUD_IN_TESTS"):
+        return None
+    if not wiring._cloud_flag_enabled():  # noqa: SLF001
+        return None
+    try:
+        from ..adapters.cloud.config import load_cloud_config_from_env
+
+        config = load_cloud_config_from_env()
+        return GraphDriveGateway.from_active_cloud(config, library_names=(
+            config.company_library_name,
+            config.company_library_internal_name,
+            config.exports_library_name,
+            config.exports_library_internal_name,
+        ))
+    except Exception:
+        logger.warning("Yard Tag SharePoint library is unavailable")
+        return None
+
+
+def _sync_metadata_path(paths: AppPaths) -> Path:
+    return paths.workspace_dir / VEHICLE_TAG_SYNC_FILENAME
+
+
+def _load_sync_metadata(paths: AppPaths) -> dict[str, Any]:
+    try:
+        value = json.loads(_sync_metadata_path(paths).read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return {"schema_version": 1, "records": {}}
+    if not isinstance(value, dict) or not isinstance(value.get("records"), dict):
+        return {"schema_version": 1, "records": {}}
+    return value
+
+
+def _write_sync_metadata(paths: AppPaths, metadata: dict[str, Any]) -> None:
+    target = _sync_metadata_path(paths)
+    temporary = target.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(metadata, indent=2, sort_keys=True), encoding="utf-8")
+    temporary.replace(target)
+
+
+def _upload_vehicle_tag_record(
+    gateway: GraphDriveGateway, record: dict[str, Any],
+) -> dict[str, Any]:
+    record_id = _safe_id(record.get("tag_record_id"), label="Vehicle tag record ID")
+    gateway.ensure_folder(SHAREPOINT_DATA_FOLDER)
+    payload = json.dumps(record, indent=2, sort_keys=True).encode("utf-8")
+    return gateway.upload_file(f"{SHAREPOINT_DATA_FOLDER}/{record_id}.json", payload)
+
+
+def _publish_vehicle_tag_record(record: dict[str, Any]) -> None:
+    with _publish_lock:
+        gateway = _cloud_gateway()
+        if gateway is None:
+            return
+        try:
+            _upload_vehicle_tag_record(gateway, record)
+        except Exception:
+            logger.exception(
+                "Could not publish Yard Tag record %s", record.get("tag_record_id"),
+            )
+
+
+def _queue_vehicle_tag_publish(record: dict[str, Any]) -> None:
+    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("DTM_ALLOW_CLOUD_IN_TESTS"):
+        return
+    if not wiring._cloud_flag_enabled():  # noqa: SLF001
+        return
+    record_copy = json.loads(json.dumps(record))
+    threading.Thread(
+        target=_publish_vehicle_tag_record,
+        args=(record_copy,),
+        name=f"yard-tag-{str(record.get('tag_record_id') or '')[-6:]}",
+        daemon=True,
+    ).start()
+
+
+def sync_vehicle_tag_records(paths: AppPaths) -> dict[str, int]:
+    """Merge canonical Yard Tag records with the shared SharePoint registry."""
+    result = {"downloaded": 0, "uploaded": 0}
+    gateway = _cloud_gateway()
+    if gateway is None:
+        return result
+    with _cloud_sync_lock:
+        local_records = {
+            str(record.get("tag_record_id") or ""): record
+            for record in _load_vehicle_tag_records(paths)
+            if str(record.get("tag_record_id") or "")
+        }
+        metadata = _load_sync_metadata(paths)
+        metadata_records = metadata["records"]
+        try:
+            children = gateway.list_children(SHAREPOINT_DATA_FOLDER)
+        except FileNotFoundError:
+            children = []
+        except Exception:
+            logger.warning("Could not list shared Yard Tag records")
+            return result
+
+        remote_ids: set[str] = set()
+        for item in children:
+            name = str(item.get("name") or "")
+            item_id = str(item.get("id") or "")
+            if not name.casefold().endswith(".json") or not item_id:
+                continue
+            try:
+                record_id = _safe_id(Path(name).stem, label="Vehicle tag record ID")
+            except ValueError:
+                continue
+            remote_ids.add(record_id)
+            last_modified = str(item.get("lastModifiedDateTime") or "")
+            cached = metadata_records.get(record_id)
+            local = local_records.get(record_id)
+            if (
+                local is not None
+                and isinstance(cached, dict)
+                and last_modified
+                and cached.get("last_modified") == last_modified
+            ):
+                if str(local.get("updated_at") or "") <= str(
+                    cached.get("record_updated_at") or ""
+                ):
+                    continue
+                uploaded = _upload_vehicle_tag_record(gateway, local)
+                metadata_records[record_id] = {
+                    "last_modified": str(uploaded.get("lastModifiedDateTime") or ""),
+                    "record_updated_at": str(local.get("updated_at") or ""),
+                }
+                result["uploaded"] += 1
+                continue
+            try:
+                remote = json.loads(gateway.download_item(item_id).decode("utf-8"))
+                if not isinstance(remote, dict):
+                    continue
+                remote_id = _safe_id(
+                    remote.get("tag_record_id"), label="Vehicle tag record ID",
+                )
+                if remote_id != record_id:
+                    continue
+                if local is None or str(remote.get("updated_at") or "") > str(
+                    local.get("updated_at") or ""
+                ):
+                    _write_vehicle_tag_record(paths, remote)
+                    local_records[record_id] = remote
+                    result["downloaded"] += 1
+                    authoritative = remote
+                else:
+                    authoritative = local
+                    if str(local.get("updated_at") or "") > str(
+                        remote.get("updated_at") or ""
+                    ):
+                        uploaded = _upload_vehicle_tag_record(gateway, local)
+                        last_modified = str(uploaded.get("lastModifiedDateTime") or "")
+                        result["uploaded"] += 1
+                metadata_records[record_id] = {
+                    "last_modified": last_modified,
+                    "record_updated_at": str(authoritative.get("updated_at") or ""),
+                }
+            except Exception:
+                logger.warning("Could not merge shared Yard Tag record %s", name)
+
+        for record_id, local in local_records.items():
+            if record_id in remote_ids:
+                continue
+            try:
+                uploaded = _upload_vehicle_tag_record(gateway, local)
+                metadata_records[record_id] = {
+                    "last_modified": str(uploaded.get("lastModifiedDateTime") or ""),
+                    "record_updated_at": str(local.get("updated_at") or ""),
+                }
+                result["uploaded"] += 1
+            except Exception:
+                logger.warning("Could not seed shared Yard Tag record %s", record_id)
+        _write_sync_metadata(paths, metadata)
+    return result
+
+
 def _vehicle_tag_matches_item(record: dict[str, Any], item: dict[str, Any]) -> bool:
     record_item = record.get("item") if isinstance(record.get("item"), dict) else {}
     item_id = _clean(item.get("item_id"), limit=128)
@@ -544,6 +732,7 @@ def _upsert_vehicle_tag_record(
         "migration_sources": migration_sources,
     })
     _write_vehicle_tag_record(paths, record)
+    _queue_vehicle_tag_publish(record)
     return record
 
 
@@ -1046,6 +1235,7 @@ def print_saved_tag(
 
 
 def list_vehicle_candidates(paths: AppPaths) -> dict[str, Any]:
+    sync_vehicle_tag_records(paths)
     shopmonkey = shopmonkey_project_service.shopmonkey_order_candidates(paths)
     if not shopmonkey.get("ok"):
         return shopmonkey
@@ -1132,6 +1322,7 @@ def list_vehicle_candidates(paths: AppPaths) -> dict[str, Any]:
             if _vehicle_tag_matches_item(value, record)
         ), None)
         if saved:
+            saved_before = json.dumps(saved, sort_keys=True)
             saved_item = dict(saved.get("item") or {})
             saved_item["vehicle_id"] = str(
                 record.get("vehicle_id") or saved_item.get("vehicle_id") or ""
@@ -1162,16 +1353,22 @@ def list_vehicle_candidates(paths: AppPaths) -> dict[str, Any]:
                 "vehicle_id": saved_item.get("vehicle_id", ""),
                 "order_ids": list(record.get("source_ids") or saved.get("order_ids") or []),
                 "item": _normalize_item(saved_item),
-                "updated_at": _now(),
             })
-            if inspection_passed:
+            if inspection_passed and (
+                not saved.get("physical_tag_confirmed")
+                or saved.get("physical_tag_confirmation_source") != "shopmonkey_inspection"
+                or saved.get("shopmonkey_tag_status_sync_pending")
+            ):
                 saved.update({
                     "physical_tag_confirmed": True,
                     "physical_tag_confirmation_source": "shopmonkey_inspection",
                     "shopmonkey_tag_status_sync_pending": False,
                     "shopmonkey_tag_status_synced_at": _now(),
                 })
-            _write_vehicle_tag_record(paths, saved)
+            if json.dumps(saved, sort_keys=True) != saved_before:
+                saved["updated_at"] = _now()
+                _write_vehicle_tag_record(paths, saved)
+                _queue_vehicle_tag_publish(saved)
         saved_item = saved.get("item") if isinstance(saved, dict) else None
         if saved:
             matched_saved_record_ids.add(str(saved.get("tag_record_id") or ""))

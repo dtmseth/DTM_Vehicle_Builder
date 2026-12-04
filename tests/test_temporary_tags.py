@@ -29,6 +29,77 @@ def _paths(tmp_path: Path) -> AppPaths:
     )
 
 
+class _YardTagCloud:
+    def __init__(self):
+        self.files: dict[str, bytes] = {}
+        self.modified: dict[str, str] = {}
+        self.upload_count = 0
+
+    def ensure_folder(self, _path):
+        return {}
+
+    def list_children(self, remote_path):
+        prefix = f"{remote_path}/"
+        return [
+            {
+                "name": path.removeprefix(prefix),
+                "id": path,
+                "lastModifiedDateTime": self.modified[path],
+            }
+            for path in sorted(self.files)
+            if path.startswith(prefix)
+        ]
+
+    def upload_file(self, path, data):
+        self.upload_count += 1
+        modified = f"2026-12-04T12:00:{self.upload_count:02d}Z"
+        self.files[path] = data
+        self.modified[path] = modified
+        return {"id": path, "lastModifiedDateTime": modified}
+
+    def download_item(self, item_id):
+        return self.files[item_id]
+
+
+def test_vehicle_yard_tags_merge_with_shared_cloud_registry(tmp_path, monkeypatch):
+    paths = _paths(tmp_path)
+    record_id = "02445725-4c02-4e20-879f-1333d51b6492"
+    record = {
+        "schema_version": 1,
+        "tag_record_id": record_id,
+        "vehicle_id": "vehicle-1",
+        "item": {"vin": "1GNSKDEC0PR765432", "agency": "Lake County Sheriff"},
+        "created_at": "2026-12-04T10:00:00+00:00",
+        "updated_at": "2026-12-04T10:00:00+00:00",
+    }
+    temporary_tag_service._write_vehicle_tag_record(paths, record)
+    cloud = _YardTagCloud()
+    monkeypatch.setattr(temporary_tag_service, "_cloud_gateway", lambda: cloud)
+
+    seeded = temporary_tag_service.sync_vehicle_tag_records(paths)
+    remote_path = f"Yard Tags/Record Data/{record_id}.json"
+    assert seeded == {"downloaded": 0, "uploaded": 1}
+    assert json.loads(cloud.files[remote_path])["item"]["agency"] == "Lake County Sheriff"
+
+    remote = json.loads(cloud.files[remote_path])
+    remote["item"]["agency"] = "Shared Agency"
+    remote["updated_at"] = "2026-12-04T13:00:00+00:00"
+    cloud.files[remote_path] = json.dumps(remote).encode("utf-8")
+    cloud.modified[remote_path] = "2026-12-04T13:00:01Z"
+
+    pulled = temporary_tag_service.sync_vehicle_tag_records(paths)
+    local = temporary_tag_service._get_vehicle_tag_record(record_id, paths)
+    assert pulled == {"downloaded": 1, "uploaded": 0}
+    assert local["item"]["agency"] == "Shared Agency"
+
+    local["item"]["agency"] = "Local Correction"
+    local["updated_at"] = "2026-12-04T14:00:00+00:00"
+    temporary_tag_service._write_vehicle_tag_record(paths, local)
+    pushed = temporary_tag_service.sync_vehicle_tag_records(paths)
+    assert pushed == {"downloaded": 0, "uploaded": 1}
+    assert json.loads(cloud.files[remote_path])["item"]["agency"] == "Local Correction"
+
+
 def test_temporary_tag_batch_prefills_saves_flattens_and_prints(tmp_path):
     paths = _paths(tmp_path)
     shopmonkey_candidate = {
