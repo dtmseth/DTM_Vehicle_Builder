@@ -585,10 +585,14 @@ function _refreshCloudModalBody(){
   const switchBtn = $("cloud-modal-switch");
   const signinBtn = $("cloud-modal-signin");
   const signedOutText = $("cloud-modal-signed-out-text");
+  const microsoftMeta = $("cloud-modal-microsoft-meta");
+  const photoEl = $("cloud-modal-photo");
+  const initialsEl = $("cloud-modal-initials");
 
   if(status?.signed_in){
     signedInPanel.hidden = false;
     signedOutPanel.hidden = true;
+    if (microsoftMeta) microsoftMeta.hidden = false;
     switchBtn.hidden = false;
     signinBtn.hidden = true;
     const name = status.user?.display_name || status.user?.email || "Signed in";
@@ -612,8 +616,6 @@ function _refreshCloudModalBody(){
         pendingEl.title = "";
       }
     }
-    const photoEl = $("cloud-modal-photo");
-    const initialsEl = $("cloud-modal-initials");
     if(status.has_photo){
       photoEl.src = "/api/cloud/photo?t=" + Date.now();
       photoEl.hidden = false;
@@ -634,6 +636,12 @@ function _refreshCloudModalBody(){
   } else {
     signedInPanel.hidden = true;
     signedOutPanel.hidden = false;
+    if (microsoftMeta) microsoftMeta.hidden = true;
+    if (photoEl) photoEl.hidden = true;
+    if (initialsEl) {
+      initialsEl.hidden = false;
+      initialsEl.textContent = "MS";
+    }
     switchBtn.hidden = true;
     signinBtn.hidden = !(status?.cloud_enabled);
     signedOutText.textContent = status?.cloud_enabled
@@ -651,6 +659,39 @@ function _refreshCloudModalBody(){
 }
 
 let _lastQbConnectionStatus = null;
+let _lastShopmonkeyConnectionStatus = null;
+
+function _refreshShopmonkeyConnectionBody(){
+  const status = _lastShopmonkeyConnectionStatus;
+  const dot = $("cloud-modal-shopmonkey-dot");
+  const label = $("cloud-modal-shopmonkey-status");
+  const detail = $("cloud-modal-shopmonkey-detail");
+  const action = $("cloud-modal-shopmonkey-action");
+  const auth = $("cloud-modal-shopmonkey-auth");
+  dot?.classList.toggle("connected", !!status?.connected);
+  dot?.classList.toggle("disconnected", status != null && !status?.connected);
+  if (!status) {
+    if (label) label.textContent = "Could not check connection";
+    if (detail) detail.textContent = "Open Shopmonkey settings for details.";
+    if (action) action.textContent = "Manage";
+    return;
+  }
+  if (label) label.textContent = status.connected ? "Connected" : "Not connected";
+  if (detail) {
+    const verified = status.verified_at ? new Date(status.verified_at) : null;
+    detail.textContent = status.connected
+      ? `API key stored securely${verified && !isNaN(verified.getTime()) ? ` · verified ${verified.toLocaleDateString()}` : ""}`
+      : "Connect this computer to DTM's Shopmonkey account.";
+  }
+  if (action) action.textContent = status.connected ? "Manage" : "Connect";
+  if (auth && status.connected) auth.hidden = true;
+}
+
+async function _refreshShopmonkeyConnectionStatus(){
+  try { _lastShopmonkeyConnectionStatus = await api("/api/shopmonkey/status"); }
+  catch (_) { _lastShopmonkeyConnectionStatus = null; }
+  _refreshShopmonkeyConnectionBody();
+}
 
 function _refreshQbConnectionBody(){
   const status = _lastQbConnectionStatus;
@@ -694,11 +735,16 @@ async function _refreshQbConnectionStatus(){
 
 function openCloudModal(){
   refreshCloudStatus().then(_refreshCloudModalBody);
+  _refreshShopmonkeyConnectionStatus();
   _refreshQbConnectionStatus();
   $("cloud-modal").classList.add("open");
 }
 
 function closeCloudModal(){
+  const auth = $("cloud-modal-shopmonkey-auth");
+  const input = $("cloud-modal-shopmonkey-api-key");
+  if (auth) auth.hidden = true;
+  if (input) input.value = "";
   $("cloud-modal").classList.remove("open");
 }
 
@@ -800,6 +846,62 @@ async function _doQuickBooksAction(){
   }
 }
 
+function _openConnectionSettings(stab){
+  closeCloudModal();
+  if (typeof switchTab === "function") switchTab("settings");
+  document.querySelector(`.stab[data-stab="${stab}"]`)?.click();
+}
+
+function _doShopmonkeyAction(){
+  if (_lastShopmonkeyConnectionStatus?.connected || !_lastShopmonkeyConnectionStatus) {
+    _openConnectionSettings("shopmonkey");
+    return;
+  }
+  const auth = $("cloud-modal-shopmonkey-auth");
+  if (auth) auth.hidden = false;
+  $("cloud-modal-shopmonkey-api-key")?.focus();
+}
+
+function _cancelShopmonkeyConnect(){
+  const auth = $("cloud-modal-shopmonkey-auth");
+  const input = $("cloud-modal-shopmonkey-api-key");
+  if (auth) auth.hidden = true;
+  if (input) input.value = "";
+}
+
+async function _connectShopmonkeyFromModal(){
+  const input = $("cloud-modal-shopmonkey-api-key");
+  const button = $("cloud-modal-shopmonkey-connect");
+  const key = input?.value?.trim() || "";
+  if (!key) {
+    toast("Paste a Shopmonkey API key", "error");
+    input?.focus();
+    return;
+  }
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Testing…";
+  }
+  try {
+    const result = await api("/api/shopmonkey/connect", {api_key: key});
+    if (!result?.ok) {
+      toast(result?.detail || "Could not connect Shopmonkey", "error");
+      return;
+    }
+    _lastShopmonkeyConnectionStatus = result;
+    _cancelShopmonkeyConnect();
+    _refreshShopmonkeyConnectionBody();
+    toast("Shopmonkey connected securely", "success");
+  } catch (e) {
+    toast(e?.message || "Could not connect Shopmonkey", "error");
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Connect securely";
+    }
+  }
+}
+
 // Boot + 60s polling. The status endpoint is cheap (no Graph hit on the
 // hot path — only on first-call photo fetch) so polling won't be noticed.
 document.addEventListener("DOMContentLoaded", () => {
@@ -813,6 +915,12 @@ document.addEventListener("DOMContentLoaded", () => {
   $("cloud-modal-sync")?.addEventListener("click", _doForceSync);
   $("cloud-modal-switch")?.addEventListener("click", _doSwitchUser);
   $("cloud-modal-signin")?.addEventListener("click", _doSignin);
+  $("cloud-modal-shopmonkey-action")?.addEventListener("click", _doShopmonkeyAction);
+  $("cloud-modal-shopmonkey-cancel")?.addEventListener("click", _cancelShopmonkeyConnect);
+  $("cloud-modal-shopmonkey-connect")?.addEventListener("click", _connectShopmonkeyFromModal);
+  $("cloud-modal-shopmonkey-api-key")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") _connectShopmonkeyFromModal();
+  });
   $("cloud-modal-qb-action")?.addEventListener("click", _doQuickBooksAction);
   // Close-on-backdrop-click parity with other modals.
   $("cloud-modal")?.addEventListener("click", (e) => {

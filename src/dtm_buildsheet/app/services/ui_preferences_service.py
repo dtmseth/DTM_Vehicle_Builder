@@ -9,7 +9,7 @@ from ...paths import AppPaths
 from ...storage.local import LocalStorageProvider
 
 _FILENAME = "ui_preferences.json"
-_VALID_THEMES = {"light", "dark"}
+_VALID_THEMES = {"light", "dark", "system"}
 
 
 def _path(paths: AppPaths) -> Path:
@@ -35,7 +35,7 @@ def save_theme(theme: object, paths: AppPaths) -> dict:
 
     normalized = str(theme or "").strip().lower()
     if normalized not in _VALID_THEMES:
-        return {"ok": False, "error": "Theme must be light or dark."}
+        return {"ok": False, "error": "Theme must be light, dark, or system."}
     payload = {"schema_version": 1, "theme": normalized}
     try:
         LocalStorageProvider().write_text(

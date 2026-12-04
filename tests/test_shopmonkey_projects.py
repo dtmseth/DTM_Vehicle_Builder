@@ -497,7 +497,7 @@ def test_shopmonkey_projects_ui_is_compact_colored_and_opens_build_setup():
     assert "record => !record.delivered" in temporary_tags
     assert "if (record.delivered || record.archived) return false;" in temporary_tags
     assert '_yardTagsActiveTab !== "tagged"' in temporary_tags
-    assert ">🚙 Yard Tags<" in index
+    assert ">🏷️ Yard Tags<" in index
     assert "SM_openVehicleSale" in vehicle_sales
     assert 'RepairOrder: "RO"' in script
     assert 'class="sm-authorized"' in script

@@ -37,6 +37,7 @@ SCOPE_OPTION_CACHE_SECONDS = 300
 SNAPSHOT_MAX_AGE = timedelta(days=1)
 _STORE_INIT_LOCK = threading.Lock()
 _INITIALIZED_DATABASES: set[Path] = set()
+_LOCALIZED_DATABASES: set[Path] = set()
 _ANYGLIDE_PARSER_VERSION = "anyglide-parser-v2-spaced-prices"
 
 RULE_METHODS = {
@@ -476,10 +477,13 @@ class PricingStore:
         self.database = self.root / "pricing_center.sqlite3"
         database_key = self.database.resolve()
         with _STORE_INIT_LOCK:
-            pricing_cloud_service.hydrate_database_if_missing(self.database)
+            cloud_changed = pricing_cloud_service.sync_database_from_cloud(self.database)
             if database_key not in _INITIALIZED_DATABASES:
                 self._initialize()
                 _INITIALIZED_DATABASES.add(database_key)
+            if cloud_changed or database_key not in _LOCALIZED_DATABASES:
+                self._localize_shared_paths()
+                _LOCALIZED_DATABASES.add(database_key)
 
     def connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.database)
@@ -655,6 +659,83 @@ class PricingStore:
         rows = self.list_rows(table, "created_at DESC")
         return rows[0] if rows else None
 
+    def _localize_shared_paths(self) -> None:
+        """Rewrite machine-specific paths and seed/restore shared JSON files."""
+
+        with self.connect() as db:
+            sessions = [dict(row) for row in db.execute("SELECT * FROM import_sessions")]
+            snapshots = [dict(row) for row in db.execute("SELECT * FROM snapshots")]
+            runs = [dict(row) for row in db.execute("SELECT * FROM runs")]
+            artifacts = [dict(row) for row in db.execute("SELECT * FROM artifacts")]
+            for session in sessions:
+                source_path = self.root / "sources" / f"{session['id']}-{session['filename']}"
+                matrix_path = self.root / "sources" / f"{session['id']}-tables.json"
+                normalized_path = (
+                    self.root / "sources" / f"{session['id']}-normalized.json"
+                    if session.get("normalized_path") else Path("")
+                )
+                db.execute(
+                    "UPDATE import_sessions SET source_path=?,matrix_path=?,normalized_path=? WHERE id=?",
+                    (
+                        str(source_path), str(matrix_path),
+                        str(normalized_path) if session.get("normalized_path") else "",
+                        session["id"],
+                    ),
+                )
+            for snapshot in snapshots:
+                rows_path = self.root / "snapshots" / f"{snapshot['id']}-rows.json"
+                db.execute("UPDATE snapshots SET rows_path=? WHERE id=?", (str(rows_path), snapshot["id"]))
+            for run in runs:
+                review_path = self.root / "reviews" / f"{run['id']}.json"
+                db.execute("UPDATE runs SET review_path=? WHERE id=?", (str(review_path), run["id"]))
+
+            run_ids_by_artifact: dict[str, list[str]] = defaultdict(list)
+            for run in runs:
+                if run.get("artifact_id"):
+                    run_ids_by_artifact[run["artifact_id"]].append(run["id"])
+            for artifact in artifacts:
+                run_ids = run_ids_by_artifact.get(artifact["id"], [])
+                is_bulk = artifact["filename"].startswith("shopmonkey-all-vendor-pricing")
+                folder = "Bulk" if is_bulk else run_ids[0] if run_ids else "Shared"
+                artifact_path = self.root / "exports" / folder / artifact["filename"]
+                db.execute("UPDATE artifacts SET path=? WHERE id=?", (str(artifact_path), artifact["id"]))
+                db.execute(
+                    "UPDATE runs SET artifact_path=? WHERE artifact_id=?",
+                    (str(artifact_path), artifact["id"]),
+                )
+
+        # Existing profiles already hold the historical JSON companions. Seed
+        # any files created before sharing was added; new profiles pull the
+        # normalized data needed to render the shared price-list index.
+        for session in sessions:
+            matrix_path = self.root / "sources" / f"{session['id']}-tables.json"
+            if matrix_path.is_file():
+                pricing_cloud_service.mirror_file_in_background(
+                    matrix_path, f"Vendor Sources/{session['id']}-tables.json",
+                )
+            if session.get("normalized_path"):
+                normalized_path = self.root / "sources" / f"{session['id']}-normalized.json"
+                if normalized_path.is_file():
+                    pricing_cloud_service.mirror_file_in_background(
+                        normalized_path, f"Vendor Sources/{session['id']}-normalized.json",
+                    )
+                else:
+                    pricing_cloud_service.restore_file_if_missing(
+                        normalized_path, f"Vendor Sources/{session['id']}-normalized.json",
+                    )
+        for snapshot in snapshots:
+            rows_path = self.root / "snapshots" / f"{snapshot['id']}-rows.json"
+            if rows_path.is_file():
+                pricing_cloud_service.mirror_file_in_background(
+                    rows_path, f"Shopmonkey Baselines/{snapshot['id']}-rows.json",
+                )
+        for run in runs:
+            review_path = self.root / "reviews" / f"{run['id']}.json"
+            if review_path.is_file():
+                pricing_cloud_service.mirror_file_in_background(
+                    review_path, f"Runs/{run['id']}-review.json",
+                )
+
 
 def _json_write(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -662,7 +743,23 @@ def _json_write(path: Path, value: object) -> None:
 
 
 def _json_read(path: str | Path) -> object:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    local_path = Path(path)
+    if not local_path.is_file():
+        remote_path = _shared_remote_path(local_path)
+        if remote_path:
+            pricing_cloud_service.restore_file_if_missing(local_path, remote_path)
+    return json.loads(local_path.read_text(encoding="utf-8"))
+
+
+def _shared_remote_path(local_path: Path) -> str:
+    parent = local_path.parent.name
+    if parent == "sources":
+        return f"Vendor Sources/{local_path.name}"
+    if parent == "snapshots":
+        return f"Shopmonkey Baselines/{local_path.name}"
+    if parent == "reviews":
+        return f"Runs/{local_path.stem}-review.json"
+    return ""
 
 
 def _reference_cache_exists(store: PricingStore, key: str) -> bool:
@@ -1355,6 +1452,9 @@ def inspect_price_list(paths: AppPaths, payload: dict) -> dict:
     pricing_cloud_service.mirror_file_in_background(
         source_path, f"Vendor Sources/{session_id}-{filename}",
     )
+    pricing_cloud_service.mirror_file_in_background(
+        matrix_path, f"Vendor Sources/{session_id}-tables.json",
+    )
     vendor_key = _key(resolved_vendor)
     preset = next(
         (
@@ -1391,11 +1491,47 @@ def inspect_price_list(paths: AppPaths, payload: dict) -> dict:
     }
 
 
+def _ensure_import_session_assets(store: PricingStore, session: dict) -> None:
+    """Restore or rebuild the files needed to continue a teammate's import."""
+
+    source_path = Path(session["source_path"])
+    matrix_path = Path(session["matrix_path"])
+    pricing_cloud_service.restore_file_if_missing(
+        source_path, f"Vendor Sources/{session['id']}-{session['filename']}",
+    )
+    if pricing_cloud_service.restore_file_if_missing(
+        matrix_path, f"Vendor Sources/{session['id']}-tables.json",
+    ):
+        return
+    if not source_path.is_file():
+        raise PricingCenterError("The shared source file is not available yet. Try again after it finishes syncing.")
+    suffix = source_path.suffix.lower()
+    template = _builtin_template(session["filename"], session["vendor"], suffix)
+    if template and template.get("custom_parser"):
+        candidates = _custom_template_candidates(source_path, template["custom_parser"])
+    elif suffix == ".csv":
+        candidates = _rows_from_csv(source_path.read_bytes())
+    elif suffix == ".xlsx":
+        candidates = _rows_from_xlsx(source_path)
+    elif suffix == ".xls":
+        candidates = _rows_from_xls(source_path)
+    else:
+        candidates = _rows_from_pdf(source_path)
+    candidates = [item for item in candidates if item["headers"] and item["row_count"]]
+    if template:
+        candidates, _mapping = _apply_template_candidate(template, candidates)
+    _json_write(matrix_path, candidates)
+    pricing_cloud_service.mirror_file_in_background(
+        matrix_path, f"Vendor Sources/{session['id']}-tables.json",
+    )
+
+
 def confirm_mapping(paths: AppPaths, payload: dict) -> dict:
     store = PricingStore(paths)
     session = store.get("import_sessions", _clean(payload.get("session_id")))
     if not session:
         raise PricingCenterError("This price-list session no longer exists.")
+    _ensure_import_session_assets(store, session)
     candidates = _json_read(session["matrix_path"])
     candidate_id = _clean(payload.get("candidate_id")) or session["candidate_json"]
     candidate = next((item for item in candidates if item["id"] == candidate_id), None)
@@ -1485,6 +1621,7 @@ def resume_import(paths: AppPaths, payload: dict) -> dict:
     session = store.get("import_sessions", _clean(payload.get("session_id")))
     if not session:
         raise PricingCenterError("This saved price-list import no longer exists.")
+    _ensure_import_session_assets(store, session)
     candidates = _json_read(session["matrix_path"])
     saved_mapping = json.loads(session["mapping_json"] or "{}")
     public_candidates = []
@@ -1861,6 +1998,9 @@ def upload_snapshot(paths: AppPaths, payload: dict) -> dict:
     _mirror_database(store)
     pricing_cloud_service.mirror_file_in_background(
         source_path, f"Shopmonkey Baselines/{snapshot_id}-{filename}",
+    )
+    pricing_cloud_service.mirror_file_in_background(
+        rows_path, f"Shopmonkey Baselines/{snapshot_id}-rows.json",
     )
     return {
         "ok": True, "snapshot_id": snapshot_id, "filename": filename,
@@ -2897,14 +3037,22 @@ def mark_all_imported(paths: AppPaths, _payload: dict) -> dict:
 
 
 def get_artifact(paths: AppPaths, artifact_id: str) -> tuple[bytes, str, str]:
-    artifact = PricingStore(paths).get("artifacts", artifact_id)
+    store = PricingStore(paths)
+    artifact = store.get("artifacts", artifact_id)
     if not artifact:
         raise PricingCenterError("That export file is no longer available.")
     path = Path(artifact["path"])
     try:
-        path.resolve().relative_to(PricingStore(paths).root.resolve())
+        path.resolve().relative_to(store.root.resolve())
     except ValueError as exc:
         raise PricingCenterError("The export path is invalid.") from exc
+    if not path.is_file():
+        remote_folder = "Bulk" if path.parent.name == "Bulk" else path.parent.name
+        pricing_cloud_service.restore_file_if_missing(
+            path, f"Exports/{remote_folder}/{artifact['filename']}",
+        )
+    if not path.is_file():
+        raise PricingCenterError("That shared export is still syncing. Try again in a moment.")
     return path.read_bytes(), artifact["mime"], artifact["filename"]
 
 

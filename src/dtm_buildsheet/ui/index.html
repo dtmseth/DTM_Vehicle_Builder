@@ -24,7 +24,7 @@
   </div>
   <div class="header-tabs">
     <button class="htab" id="projects-header-tab" data-tab="projects" hidden>📋 Projects</button>
-    <button class="htab" id="forms-header-tab" data-tab="forms" hidden>🚙 Yard Tags</button>
+    <button class="htab" id="forms-header-tab" data-tab="forms" hidden>🏷️ Yard Tags</button>
     <button class="htab" id="vehicle-sales-header-tab" data-tab="vehicle-sales" hidden>🚙 Buyback &amp; Sales</button>
     <button class="htab" id="calendar-header-tab" data-tab="calendar" hidden>📅 Calendar</button>
     <button class="htab" id="operations-header-tab" data-tab="operations" hidden>🏭 Operations</button>
@@ -89,65 +89,103 @@
 
 <!-- ══ CLOUD STATUS MODAL ══ -->
 <div class="modal-overlay" id="cloud-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-modal-title">
-  <div class="modal" style="max-width:440px">
-    <div class="modal-title" id="cloud-modal-title">Connections
+  <div class="modal connection-profile-modal">
+    <div class="modal-title" id="cloud-modal-title">Profile &amp; connections
       <button class="modal-close" id="cloud-modal-close" aria-label="Close">✕</button>
     </div>
 
-    <div class="connection-modal-heading">Microsoft 365</div>
-    <!-- Signed-in panel: who you are + actions -->
-    <div id="cloud-modal-signed-in" hidden>
-      <div class="cloud-modal-identity">
-        <img class="cloud-modal-photo" id="cloud-modal-photo" alt="" hidden>
-        <span class="cloud-modal-initials" id="cloud-modal-initials" hidden></span>
-        <div class="cloud-modal-identity-text">
-          <div class="cloud-modal-name" id="cloud-modal-name"></div>
-          <div class="cloud-modal-email" id="cloud-modal-email"></div>
+    <div class="connection-profile-list">
+      <section class="connection-profile-card" aria-labelledby="cloud-modal-microsoft-label">
+        <div class="connection-profile-row">
+          <div class="connection-profile-icon">
+            <img class="cloud-modal-photo" id="cloud-modal-photo" alt="" hidden>
+            <span class="cloud-modal-initials" id="cloud-modal-initials" hidden>MS</span>
+          </div>
+          <div class="connection-modal-copy">
+            <div class="connection-provider" id="cloud-modal-microsoft-label">Microsoft 365</div>
+            <div id="cloud-modal-signed-in" hidden>
+              <div class="cloud-modal-name" id="cloud-modal-name"></div>
+              <div class="cloud-modal-email" id="cloud-modal-email"></div>
+            </div>
+            <div id="cloud-modal-signed-out" hidden>
+              <div class="cloud-modal-name">Not signed in</div>
+              <div class="cloud-modal-email" id="cloud-modal-signed-out-text">Connect your DTM account.</div>
+            </div>
+          </div>
+          <div class="connection-profile-actions">
+            <button class="btn btn-secondary" id="cloud-modal-switch" type="button">Switch</button>
+            <button class="btn btn-primary" id="cloud-modal-signin" type="button" hidden>Sign in</button>
+          </div>
         </div>
-      </div>
-      <div class="cloud-modal-meta" id="cloud-modal-last-sync"></div>
-      <div class="cloud-modal-meta" id="cloud-modal-pending" hidden></div>
-      <div class="cloud-modal-meta" id="cloud-modal-update-state"></div>
-      <div class="cloud-modal-meta" id="cloud-modal-changes" hidden></div>
-    </div>
+        <div class="connection-profile-meta" id="cloud-modal-microsoft-meta">
+          <div class="cloud-modal-meta" id="cloud-modal-last-sync"></div>
+          <div class="cloud-modal-meta" id="cloud-modal-pending" hidden></div>
+          <div class="cloud-modal-meta" id="cloud-modal-update-state"></div>
+          <div class="cloud-modal-meta" id="cloud-modal-changes" hidden></div>
+        </div>
+      </section>
 
-    <!-- Signed-out / local-mode panel -->
-    <div id="cloud-modal-signed-out" hidden>
-      <p class="cloud-modal-meta" id="cloud-modal-signed-out-text">Not signed in to Microsoft.</p>
-    </div>
+      <section class="connection-profile-card" aria-labelledby="cloud-modal-shopmonkey-label">
+        <div class="connection-profile-row">
+          <span class="connection-modal-dot" id="cloud-modal-shopmonkey-dot"></span>
+          <div class="connection-modal-copy">
+            <div class="connection-provider" id="cloud-modal-shopmonkey-label">Shopmonkey</div>
+            <div class="cloud-modal-name" id="cloud-modal-shopmonkey-status">Checking connection…</div>
+            <div class="cloud-modal-email" id="cloud-modal-shopmonkey-detail"></div>
+          </div>
+          <button class="btn btn-secondary" id="cloud-modal-shopmonkey-action" type="button">Connect</button>
+        </div>
+        <div class="connection-profile-auth" id="cloud-modal-shopmonkey-auth" hidden>
+          <label for="cloud-modal-shopmonkey-api-key">Shopmonkey API key</label>
+          <input id="cloud-modal-shopmonkey-api-key" type="password" autocomplete="new-password" placeholder="Paste API key">
+          <div class="connection-profile-auth-actions">
+            <button class="btn btn-secondary" id="cloud-modal-shopmonkey-cancel" type="button">Cancel</button>
+            <button class="btn btn-primary" id="cloud-modal-shopmonkey-connect" type="button">Connect securely</button>
+          </div>
+          <span>The key is tested first and stored only in this computer's keychain.</span>
+        </div>
+      </section>
 
-    <div class="connection-modal-divider"></div>
-    <div class="connection-modal-heading">QuickBooks Online</div>
-    <div class="connection-modal-row">
-      <span class="connection-modal-dot" id="cloud-modal-qb-dot"></span>
-      <div class="connection-modal-copy">
-        <div class="cloud-modal-name" id="cloud-modal-qb-status">Checking connection…</div>
-        <div class="cloud-modal-email" id="cloud-modal-qb-detail"></div>
-        <div class="cloud-modal-meta" id="cloud-modal-qb-last-check">Checking shared catalog status…</div>
-      </div>
-      <button class="btn btn-secondary" id="cloud-modal-qb-action" type="button">Manage</button>
-    </div>
+      <section class="connection-profile-card" aria-labelledby="cloud-modal-qb-label">
+        <div class="connection-profile-row">
+          <span class="connection-modal-dot" id="cloud-modal-qb-dot"></span>
+          <div class="connection-modal-copy">
+            <div class="connection-provider" id="cloud-modal-qb-label">QuickBooks Online</div>
+            <div class="cloud-modal-name" id="cloud-modal-qb-status">Checking connection…</div>
+            <div class="cloud-modal-email" id="cloud-modal-qb-detail"></div>
+            <div class="cloud-modal-meta" id="cloud-modal-qb-last-check">Checking shared catalog status…</div>
+          </div>
+          <button class="btn btn-secondary" id="cloud-modal-qb-action" type="button">Manage</button>
+        </div>
+      </section>
 
-    <div class="connection-modal-divider"></div>
-    <div class="connection-modal-heading">Appearance</div>
-    <div class="connection-modal-row">
-      <span class="connection-theme-icon" id="connection-theme-icon" aria-hidden="true">☾</span>
-      <div class="connection-modal-copy">
-        <div class="cloud-modal-name">Builder theme</div>
-        <div class="cloud-modal-email" id="connection-theme-detail">Light mode is active</div>
-      </div>
-      <button class="btn btn-secondary" id="theme-toggle" type="button"
-              aria-label="Switch to dark mode" title="Switch to dark mode">
-        <span id="theme-toggle-label">Use dark mode</span>
-      </button>
+      <section class="connection-profile-card connection-profile-appearance" aria-labelledby="cloud-modal-appearance-label">
+        <div class="connection-profile-row">
+          <span class="connection-theme-icon" id="connection-theme-icon" aria-hidden="true">◐</span>
+          <div class="connection-modal-copy">
+            <div class="connection-provider" id="cloud-modal-appearance-label">Appearance</div>
+            <div class="cloud-modal-name">Builder theme</div>
+            <div class="cloud-modal-email" id="connection-theme-detail">Following system appearance</div>
+          </div>
+        </div>
+        <div class="appearance-selector" role="radiogroup" aria-label="Builder appearance">
+          <button class="appearance-option" type="button" data-theme-mode="light" role="radio" aria-checked="false">
+            <span aria-hidden="true">☀</span><small>Light</small>
+          </button>
+          <button class="appearance-option" type="button" data-theme-mode="dark" role="radio" aria-checked="false">
+            <span aria-hidden="true">☾</span><small>Dark</small>
+          </button>
+          <button class="appearance-option" type="button" data-theme-mode="system" role="radio" aria-checked="false">
+            <span aria-hidden="true">◐</span><small>Follow system</small>
+          </button>
+        </div>
+      </section>
     </div>
 
     <div class="modal-actions" style="flex-wrap:wrap;gap:8px">
       <button class="btn btn-secondary" id="cloud-modal-sync" type="button">
         <span id="cloud-modal-sync-label">⟳ Force sync now</span>
       </button>
-      <button class="btn btn-secondary" id="cloud-modal-switch" type="button">👤 Switch user</button>
-      <button class="btn btn-secondary" id="cloud-modal-signin" type="button" hidden>🔑 Sign in</button>
       <button class="btn btn-secondary" id="cloud-modal-done" type="button" style="margin-left:auto">Done</button>
     </div>
   </div>
@@ -1220,7 +1258,7 @@
         <p class="shopmonkey-help">The key is tested before it is saved and is never written to workspace files.</p>
       </div>
       <p id="shopmonkey-admin-hint" class="shopmonkey-help" hidden>
-        An administrator must connect or replace the Shopmonkey API key on this computer.
+        DTM Staff or an administrator must connect or replace the Shopmonkey API key on this computer.
       </p>
     </div>
 

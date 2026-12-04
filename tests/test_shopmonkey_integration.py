@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -595,10 +596,16 @@ def test_inventory_snapshot_is_recoverable_and_excludes_customer_data(tmp_path, 
     assert len(document["sha256"]) == 64
 
 
-def test_shopmonkey_credentials_are_admin_only_but_cleanup_is_general_settings():
+def test_shopmonkey_connection_is_available_to_staff_but_catalog_writes_are_admin_only():
     assert required_capabilities("POST", "/api/shopmonkey/connect") == frozenset({
+        Capability.SETTINGS_GENERAL_MANAGE,
         Capability.SETTINGS_ADVANCED_MANAGE,
     })
+    assert required_capabilities("POST", "/api/shopmonkey/disconnect") == frozenset({
+        Capability.SETTINGS_GENERAL_MANAGE,
+        Capability.SETTINGS_ADVANCED_MANAGE,
+    })
+    assert required_capabilities("POST", "/api/cloud/signin") == frozenset()
     assert required_capabilities("GET", "/api/shopmonkey/cleanup") == frozenset({
         Capability.SETTINGS_GENERAL_MANAGE,
     })
@@ -617,3 +624,22 @@ def test_shopmonkey_credentials_are_admin_only_but_cleanup_is_general_settings()
     assert required_capabilities(
         "GET", "/api/shopmonkey/pricing/references"
     ) == frozenset({Capability.SETTINGS_GENERAL_MANAGE})
+
+
+def test_profile_connections_share_one_dark_mode_card_layout_and_yard_tags_use_tag_icon():
+    root = Path(__file__).resolve().parents[1]
+    index = (root / "src/dtm_buildsheet/ui/index.html").read_text(encoding="utf-8")
+    styles = (root / "src/dtm_buildsheet/ui/styles.css").read_text(encoding="utf-8")
+    api_script = (root / "src/dtm_buildsheet/ui/js/api.js").read_text(encoding="utf-8")
+
+    assert "Profile &amp; connections" in index
+    assert index.count('class="connection-profile-card') == 4
+    assert 'id="cloud-modal-microsoft-label">Microsoft 365<' in index
+    assert 'id="cloud-modal-shopmonkey-label">Shopmonkey<' in index
+    assert 'id="cloud-modal-qb-label">QuickBooks Online<' in index
+    assert 'data-theme-mode="light"' in index
+    assert 'data-theme-mode="dark"' in index
+    assert 'data-theme-mode="system"' in index
+    assert "background:var(--surface-2)" in styles
+    assert 'api("/api/shopmonkey/connect", {api_key: key})' in api_script
+    assert ">🏷️ Yard Tags<" in index

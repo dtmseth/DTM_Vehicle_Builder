@@ -29,12 +29,14 @@ def test_theme_toggle_loads_before_styles_and_shopmonkey_follows_theme():
         '/ui/styles.css?v={{APP_VERSION}}'
     )
     assert '/ui/theme.css?v={{APP_VERSION}}' in html
-    assert 'id="theme-toggle"' in html
-    assert html.index('id="theme-toggle"') > html.index('id="cloud-modal"')
+    assert 'data-theme-mode="light"' in html
+    assert 'data-theme-mode="dark"' in html
+    assert 'data-theme-mode="system"' in html
     assert 'const STORAGE_KEY = "dtm_builder_theme"' in theme_script
     assert 'fetch("/api/ui-preferences/theme"' in theme_script
     assert 'data-theme="{{THEME}}"' in html
-    assert "root.dataset.theme = next" in theme_script
+    assert "root.dataset.theme = theme" in theme_script
+    assert 'window.matchMedia("(prefers-color-scheme: dark)")' in theme_script
     assert 'html[data-theme="dark"]' in theme_styles
     assert 'html[data-theme="light"] .shopmonkey-pricing-workspace' in theme_styles
     assert 'html[data-theme="dark"] .shopmonkey-pricing-workspace' in theme_styles
@@ -61,8 +63,8 @@ def test_ui_theme_preference_is_local_durable_and_validated(tmp_path):
         "schema_version": 1,
         "theme": "dark",
     }
-    assert ui_preferences_service.save_theme("system", paths)["ok"] is False
-    assert ui_preferences_service.load_preferences(paths)["theme"] == "dark"
+    assert ui_preferences_service.save_theme("system", paths) == {"ok": True, "theme": "system"}
+    assert ui_preferences_service.load_preferences(paths)["theme"] == "system"
     assert required_capabilities("GET", "/api/ui-preferences") == frozenset()
     assert required_capabilities("POST", "/api/ui-preferences/theme") == frozenset()
 

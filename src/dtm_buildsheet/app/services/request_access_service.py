@@ -45,6 +45,8 @@ def required_capabilities(method: str, raw_path: str) -> frozenset[Capability]:
         return _shopmonkey_capabilities(method, path)
 
     if path.startswith("/api/pricing/"):
+        if path.startswith("/api/pricing/download/"):
+            return frozenset({Capability.PRICING_VIEW})
         if path == "/api/pricing/api/apply":
             return frozenset({Capability.PRICING_API_APPLY})
         if path.startswith("/api/pricing/rules/"):
@@ -55,7 +57,7 @@ def required_capabilities(method: str, raw_path: str) -> frozenset[Capability]:
             "/api/pricing/export", "/api/pricing/export/bulk",
             "/api/pricing/export/mark-imported", "/api/pricing/export/mark-all-imported",
             "/api/pricing/api/plan",
-        } or path.startswith("/api/pricing/download/"):
+        }:
             return frozenset({Capability.PRICING_EXPORT})
         if method == "POST":
             return frozenset({Capability.PRICING_IMPORT})
@@ -206,7 +208,7 @@ def _quickbooks_capabilities(method: str, path: str) -> frozenset[Capability]:
 
 
 def _shopmonkey_capabilities(method: str, path: str) -> frozenset[Capability]:
-    """Keep provider credentials admin-only while staff can review cleanup data."""
+    """Let DTM staff manage the connection while catalog writes stay admin-only."""
     if path in {"/api/shopmonkey/projects", "/api/shopmonkey/projects/snapshot"}:
         return frozenset({Capability.PROJECTS_VIEW})
     if path.startswith("/api/shopmonkey/projects/") and path.endswith((
@@ -214,11 +216,17 @@ def _shopmonkey_capabilities(method: str, path: str) -> frozenset[Capability]:
     )):
         return frozenset({Capability.PROJECTS_EDIT})
     if method == "POST" and path in {
-        "/api/shopmonkey/connect",
-        "/api/shopmonkey/disconnect",
         "/api/shopmonkey/pricing/save",
         "/api/shopmonkey/inventory/snapshot",
         "/api/shopmonkey/inventory/estimate-line-breaks",
     }:
         return frozenset({Capability.SETTINGS_ADVANCED_MANAGE})
+    if method == "POST" and path in {
+        "/api/shopmonkey/connect",
+        "/api/shopmonkey/disconnect",
+    }:
+        return frozenset({
+            Capability.SETTINGS_GENERAL_MANAGE,
+            Capability.SETTINGS_ADVANCED_MANAGE,
+        })
     return frozenset({Capability.SETTINGS_GENERAL_MANAGE})

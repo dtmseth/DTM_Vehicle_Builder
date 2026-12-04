@@ -89,6 +89,7 @@ ROLE_CAPABILITIES: dict[AppRole, frozenset[Capability]] = {
         Capability.OPERATIONS_FINAL_FINISH_UPDATE,
         Capability.PROJECTS_VIEW,
         Capability.COMPLETED_MEDIA_UPLOAD,
+        Capability.PRICING_VIEW,
     }),
 }
 

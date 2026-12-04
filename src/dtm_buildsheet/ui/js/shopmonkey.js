@@ -33,7 +33,14 @@
     .replace(/&/g, "&amp;").replace(/"/g, "&quot;")
     .replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-  function _canManageCredential() {
+  function _canManageConnection() {
+    return typeof appHasCapability === "function" && (
+      appHasCapability("settings.general.manage") ||
+      appHasCapability("settings.advanced.manage")
+    );
+  }
+
+  function _canManageAdvanced() {
     return typeof appHasCapability === "function" && appHasCapability("settings.advanced.manage");
   }
 
@@ -67,23 +74,24 @@
     if ($("shopmonkey-cleanup-card")) $("shopmonkey-cleanup-card").hidden = !connected;
     if ($("shopmonkey-pricing-card")) $("shopmonkey-pricing-card").hidden = !connected;
 
-    const canManage = _canManageCredential();
+    const canManageConnection = _canManageConnection();
+    const canManageAdvanced = _canManageAdvanced();
     if ($("shopmonkey-inventory-card")) {
-      $("shopmonkey-inventory-card").hidden = !connected || !canManage;
+      $("shopmonkey-inventory-card").hidden = !connected || !canManageAdvanced;
     }
     if ($("shopmonkey-line-break-card")) {
-      $("shopmonkey-line-break-card").hidden = !connected || !canManage;
+      $("shopmonkey-line-break-card").hidden = !connected || !canManageAdvanced;
     }
     if ($("shopmonkey-credentials-panel")) {
-      $("shopmonkey-credentials-panel").hidden = !canManage || connected;
+      $("shopmonkey-credentials-panel").hidden = !canManageConnection || connected;
     }
     if ($("shopmonkey-admin-hint")) {
-      $("shopmonkey-admin-hint").hidden = canManage || connected;
+      $("shopmonkey-admin-hint").hidden = canManageConnection || connected;
     }
-    if ($("shopmonkey-disconnect-btn")) $("shopmonkey-disconnect-btn").hidden = !canManage;
-    if ($("shopmonkey-pricing-save")) $("shopmonkey-pricing-save").hidden = !canManage;
-    if ($("shopmonkey-add-customer-type")) $("shopmonkey-add-customer-type").hidden = !canManage;
-    if ($("shopmonkey-load-vendor-guide")) $("shopmonkey-load-vendor-guide").hidden = !canManage;
+    if ($("shopmonkey-disconnect-btn")) $("shopmonkey-disconnect-btn").hidden = !canManageConnection;
+    if ($("shopmonkey-pricing-save")) $("shopmonkey-pricing-save").hidden = !canManageAdvanced;
+    if ($("shopmonkey-add-customer-type")) $("shopmonkey-add-customer-type").hidden = !canManageAdvanced;
+    if ($("shopmonkey-load-vendor-guide")) $("shopmonkey-load-vendor-guide").hidden = !canManageAdvanced;
     const verified = _formatDate(status?.verified_at);
     if ($("shopmonkey-verified-at")) {
       $("shopmonkey-verified-at").textContent = verified ? `Last verified ${verified}` : "";
@@ -333,7 +341,7 @@
     const customerBody = $("shopmonkey-customer-types");
     if (customerBody) customerBody.innerHTML = (_pricingConfig.customer_types || []).map(_renderCustomerTypeCard).join("");
 
-    const canManage = _canManageCredential();
+    const canManage = _canManageAdvanced();
     $("shopmonkey-pricing-workspace")?.querySelectorAll(
       "#shopmonkey-pricing-enabled, #shopmonkey-pricing-mode, #shopmonkey-test-order-id, " +
       "#shopmonkey-line-age, #shopmonkey-customer-types input, #shopmonkey-customer-types select, " +
@@ -438,7 +446,7 @@
   }
 
   async function _savePricing() {
-    if (!_canManageCredential()) {
+    if (!_canManageAdvanced()) {
       appPermissionDenied("change hosted Shopmonkey pricing");
       return;
     }

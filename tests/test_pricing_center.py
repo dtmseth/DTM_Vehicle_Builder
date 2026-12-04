@@ -16,6 +16,9 @@ import fitz
 from openpyxl import Workbook, load_workbook
 
 from dtm_buildsheet.app.services import pricing_center_service as pricing
+from dtm_buildsheet.app.services import ui_preferences_service
+from dtm_buildsheet.app.services.request_access_service import required_capabilities
+from dtm_buildsheet.domain.operations_policy import AppRole, Capability, capabilities_for_roles
 from dtm_buildsheet.paths import AppPaths
 
 
@@ -39,6 +42,117 @@ def _workbook_bytes(headers: list[str], row: list[object]) -> bytes:
     stream = io.BytesIO()
     workbook.save(stream)
     return stream.getvalue()
+
+
+class _PricingRemote:
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+
+    def read_bytes(self, path: str) -> bytes:
+        if path not in self.files:
+            raise FileNotFoundError(path)
+        return self.files[path]
+
+    def write_bytes(self, path: str, content: bytes) -> None:
+        self.files[path] = content
+
+
+def test_pricing_library_is_shared_across_user_profiles(tmp_path: Path, monkeypatch):
+    remote = _PricingRemote()
+    cloud = pricing.pricing_cloud_service
+    monkeypatch.setattr(cloud, "_cloud_storage", lambda: remote)
+    monkeypatch.setattr(cloud, "mirror_database_in_background", lambda _path: None)
+    monkeypatch.setattr(cloud, "mirror_file_in_background", lambda _path, _remote: None)
+    monkeypatch.setattr(cloud, "_REMOTE_CHECK_SECONDS", 0.0)
+    cloud._database_dirty.clear()  # noqa: SLF001
+    cloud._last_remote_check.clear()  # noqa: SLF001
+
+    first_paths = AppPaths(workspace_dir=tmp_path / "first-user")
+    first_store = pricing.PricingStore(first_paths)
+    normalized_path = first_store.root / "sources" / "session-shared-normalized.json"
+    pricing._json_write(normalized_path, [{  # noqa: SLF001
+        "sku": "SHARED-1", "description": "Shared light", "vendor": "Shared Vendor",
+        "brand": "Shared Brand", "cost": "100.00", "msrp": "150.00",
+        "agency_price": "", "effective_date": "2026-12-04",
+    }])
+    export_path = first_store.root / "exports" / "run-shared" / "shopmonkey-pricing-import.xlsx"
+    now = pricing._now()  # noqa: SLF001
+    with first_store.connect() as database:
+        database.execute(
+            """
+            INSERT INTO import_sessions (
+                id,vendor,effective_date,filename,source_path,matrix_path,candidate_json,
+                mapping_json,normalized_path,include_notes,status,created_at,updated_at,
+                rule_override_id,rule_override_set
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                "session-shared", "Shared Vendor", "2026-12-04", "shared.xlsx",
+                str(first_store.root / "sources" / "session-shared-shared.xlsx"),
+                str(first_store.root / "sources" / "session-shared-tables.json"),
+                "sheet:0", "{}", str(normalized_path), 1, "mapped", now, now, "", 0,
+            ),
+        )
+        database.execute(
+            "INSERT INTO runs (id,session_id,snapshot_id,review_path,artifact_id,artifact_path,status,created_at,missing_count) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                "run-shared", "session-shared", "", str(first_store.root / "reviews" / "run-shared.json"),
+                "artifact-shared", str(export_path), "exported", now, 0,
+            ),
+        )
+        database.execute(
+            "INSERT INTO artifacts (id,path,mime,filename,created_at) VALUES (?,?,?,?,?)",
+            (
+                "artifact-shared", str(export_path),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                export_path.name, now,
+            ),
+        )
+
+    remote.files[cloud.REMOTE_DATABASE] = cloud._sqlite_bytes(first_store.database)  # noqa: SLF001
+    remote.files["Pricing Center/Vendor Sources/session-shared-normalized.json"] = normalized_path.read_bytes()
+    remote.files["Pricing Center/Exports/run-shared/shopmonkey-pricing-import.xlsx"] = b"shared export"
+
+    second_paths = AppPaths(workspace_dir=tmp_path / "second-user")
+    result = pricing.summary(second_paths)
+    shared = next(row for row in result["sessions"] if row["id"] == "session-shared")
+    assert shared["part_count"] == 1
+    assert shared["download_url"] == "/api/pricing/download/artifact-shared"
+
+    content, mime, filename = pricing.get_artifact(second_paths, "artifact-shared")
+    assert content == b"shared export"
+    assert mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    assert filename == "shopmonkey-pricing-import.xlsx"
+    localized = pricing.PricingStore(second_paths).get("artifacts", "artifact-shared")
+    assert Path(localized["path"]).is_relative_to(second_paths.workspace_pricing_dir)
+    assert not Path(localized["path"]).is_relative_to(first_paths.workspace_pricing_dir)
+
+
+def test_shop_users_can_view_shared_pricing_without_mutating_it():
+    capabilities = capabilities_for_roles([AppRole.SHOP])
+
+    assert Capability.PRICING_VIEW in capabilities
+    assert Capability.PRICING_IMPORT not in capabilities
+    assert Capability.PRICING_RULES_MANAGE not in capabilities
+    assert Capability.PRICING_EXPORT not in capabilities
+    assert required_capabilities(
+        "GET", "/api/pricing/download/artifact-shared",
+    ) == frozenset({Capability.PRICING_VIEW})
+
+
+def test_profile_appearance_uses_light_dark_and_system_choices(tmp_path: Path):
+    html = (UI_ROOT / "index.html").read_text(encoding="utf-8")
+    script = (UI_ROOT / "js" / "theme.js").read_text(encoding="utf-8")
+
+    assert 'id="theme-toggle"' not in html
+    assert 'data-theme-mode="light"' in html
+    assert 'data-theme-mode="dark"' in html
+    assert 'data-theme-mode="system"' in html
+    assert "Follow system" in html
+    assert 'window.matchMedia("(prefers-color-scheme: dark)")' in script
+    assert ui_preferences_service.save_theme("system", AppPaths(workspace_dir=tmp_path)) == {
+        "ok": True, "theme": "system",
+    }
 
 
 def test_vendor_retail_is_suggested_as_msrp_and_map_is_the_custom_vendor_price():
