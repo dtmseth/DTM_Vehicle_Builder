@@ -811,7 +811,7 @@ def test_temporary_tags_have_a_dedicated_forms_workspace_and_operational_access(
     assert "Manual Tags Are Not Connected" in html
     assert "Create Manual Tag Anyway" in html
     assert "Shopmonkey Lists → Vehicles" in html
-    assert 'id="yard-tag-single-download"' in html
+    assert 'id="yard-tag-single-open" type="button">Open PDF</button>' in html
     assert 'id="yard-tag-single-print"' in html
     assert 'id="yard-tag-single-another"' in html
     assert 'id="yard-tag-print-modal"' in html
@@ -835,8 +835,10 @@ def test_temporary_tags_have_a_dedicated_forms_workspace_and_operational_access(
     assert 'api("/api/temporary-tags/save"' in tags
     assert "_singleTagRenderCandidates" in tags
     assert "_singleTagCreateAnother" in tags
-    assert "save_temporary_tag_pdf" in tags
-    assert "/api/temporary-tags/download/" in tags
+    assert "_singleTagOpenPdf" in tags
+    assert 'api("/api/temporary-tags/open-pdf"' in tags
+    assert "save_temporary_tag_pdf" not in tags
+    assert "/api/temporary-tags/download/" not in tags
     assert "_temporaryTagsAutomaticName" in tags
     assert "_temporaryTagsVisibleCandidates" in tags
     assert "_temporaryTagsUpdateSelectionControls" in tags

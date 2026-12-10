@@ -560,7 +560,7 @@ function _singleTagShowEditor(candidate = null, saved = null) {
   $("yard-tag-single-editor").hidden = false;
   $("yard-tag-single-change").hidden = Boolean(saved);
   $("yard-tag-single-another").hidden = Boolean(saved);
-  $("yard-tag-single-download").hidden = Boolean(saved);
+  $("yard-tag-single-open").hidden = Boolean(saved);
   $("yard-tag-single-save").hidden = !saved;
   const display = candidate || saved?.item || _singleTagDraft;
   $("yard-tag-single-selected").innerHTML = display?.source_type !== "manual"
@@ -625,27 +625,22 @@ async function _singleTagSave() {
   return saved.record;
 }
 
-async function _singleTagDownload() {
-  const button = $("yard-tag-single-download");
+async function _singleTagOpenPdf() {
+  const button = $("yard-tag-single-open");
   const original = button.textContent;
   button.disabled = true;
-  button.textContent = "Preparing…";
+  button.textContent = "Opening…";
   try {
     const batch = await _singleTagSave();
     if (!batch) return;
-    if (window.pywebview?.api?.save_temporary_tag_pdf) {
-      const saved = await window.pywebview.api.save_temporary_tag_pdf(batch.batch_id);
-      if (!saved?.ok) throw new Error(saved?.error || "The yard-tag PDF could not be saved");
-      if (saved.cancelled) return;
-    } else {
-      const link = document.createElement("a");
-      link.href = `/api/temporary-tags/download/${encodeURIComponent(batch.batch_id)}`;
-      link.download = batch.pdf_filename || "yard-tag.pdf";
-      document.body.appendChild(link); link.click(); link.remove();
-    }
-    _singleTagSetStatus("Yard-tag PDF downloaded.", "success");
+    const result = await api("/api/temporary-tags/open-pdf", {
+      batch_id: batch.batch_id,
+      allow_incomplete: false,
+    });
+    if (!result?.ok) throw new Error(result?.error || "The yard-tag PDF could not be opened");
+    _singleTagSetStatus("Yard-tag PDF opened.", "success");
   } catch (error) {
-    _singleTagSetStatus(error?.message || "The yard-tag PDF could not be downloaded.");
+    _singleTagSetStatus(error?.message || "The yard-tag PDF could not be opened.");
   } finally {
     button.disabled = false;
     button.textContent = original;
@@ -1590,7 +1585,7 @@ function _temporaryTagsWire() {
     }
   });
   $("yard-tag-single-change")?.addEventListener("click", _singleTagShowPicker);
-  $("yard-tag-single-download")?.addEventListener("click", _singleTagDownload);
+  $("yard-tag-single-open")?.addEventListener("click", _singleTagOpenPdf);
   $("yard-tag-single-save")?.addEventListener("click", _singleTagSaveOnly);
   $("yard-tag-single-print")?.addEventListener("click", _singleTagPrint);
   $("yard-tag-single-another")?.addEventListener("click", _singleTagCreateAnother);

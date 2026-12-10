@@ -1077,33 +1077,6 @@ def main(paths: AppPaths | None = None):
                     )
                     return {"ok": False, "error": "The export file could not be saved."}
 
-            def save_temporary_tag_pdf(self, batch_id):
-                """Save a generated yard-tag PDF without navigating the app window."""
-                if self.window is None:
-                    return {"ok": False, "error": "The save window is not ready."}
-                try:
-                    from .services.temporary_tag_service import download_batch_pdf
-
-                    content, _mime, filename = download_batch_pdf(
-                        str(batch_id or ""), active_paths,
-                    )
-                    downloads = Path.home() / "Downloads"
-                    selection = self.window.create_file_dialog(
-                        webview.SAVE_DIALOG,
-                        directory=str(downloads if downloads.is_dir() else Path.home()),
-                        save_filename=filename,
-                    )
-                    if not selection:
-                        return {"ok": True, "cancelled": True}
-                    selected_path = selection[0] if isinstance(selection, (list, tuple)) else selection
-                    Path(selected_path).write_bytes(content)
-                    return {"ok": True, "cancelled": False, "path": str(selected_path)}
-                except Exception as exc:
-                    logging.getLogger(__name__).warning(
-                        "Temporary tag PDF save failed: %s", type(exc).__name__
-                    )
-                    return {"ok": False, "error": "The yard-tag PDF could not be saved."}
-
         desktop_api = _DesktopUploadApi()
         update_routes.set_desktop_install_handler(desktop_api.install_update)
         threading.Thread(target=server.serve_forever, daemon=True).start()
